@@ -1913,7 +1913,9 @@ function gcalCatchReturn() {
   history.replaceState(null, '', location.pathname + back);
   if (h.get('state') !== store('sessionStorage', 'gcal-state')) { toast('つなげませんでした(もう一度押してください)'); return false; }
   // 見えないつなぎ直しが通らなかった時は、何も言わずに帯を出す(押せば Google の画面でつなげる)
-  if (h.get('error') || !h.get('access_token')) { if (!h.get('state').startsWith('s')) toast('つなげませんでした(' + (h.get('error') || '') + ')'); return false; }
+  // 2026-12-01: 通らなかった理由を覚えて、帯で「許可が切れた」と分かるように出す(前は「1時間ごとに必要」としか出ず、予定が出ない理由が分からなかった)
+  if (h.get('error') || !h.get('access_token')) { store('sessionStorage', 'gcal-err', h.get('error') || 'no_token'); if (!h.get('state').startsWith('s')) toast('つなげませんでした(' + (h.get('error') || '') + ')'); return false; }
+  store('sessionStorage', 'gcal-err', '');
   try { localStorage.setItem(GCAL_TOKEN_KEY, JSON.stringify({ v: h.get('access_token'), exp: Date.now() + (+h.get('expires_in') || 3600) * 1000 })); } catch (e) {}
   // つなげたら「1回ためした」の印を消す。消さないと、同じタブを開いたままの人は2時間目から予定が出なくなる
   // (2026-11-22 奥様の iPhone で「開けるたびに予定が消える」。印が残り、見えないつなぎ直しが二度と走らなかった)
@@ -2428,6 +2430,7 @@ async function gcalAdd(date, entry, calId, opt = {}) {
 function gcalBarHtml(state) {
   if (!GOOGLE_CLIENT_ID) return '';
   if (state === 'on') return `📅 ${gcalCals.map(c => esc(c.label)).join('・')} の予定を表示中 <small>(タップで切る)</small>`;
+  if (gcalWas() && store('sessionStorage', 'gcal-err')) return '⚠️ Google の許可が切れて、カレンダーの予定を自動で読めません <small>(タップでつなぎ直す)</small>';
   return gcalWas() ? '📅 カレンダーをもう一度読む <small>(1時間ごとに必要・タップ)</small>' : '📅 Google カレンダーとつなぐ <small>(個人・ファミリーの予定が出ます)</small>';
 }
 
