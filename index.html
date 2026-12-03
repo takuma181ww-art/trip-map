@@ -450,12 +450,112 @@
   #stockSheet .stock-top select { flex: none; width: auto; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; font-size: 16px; padding: 0 6px; }
   .pin.stock { width: 20px; height: 20px; font-size: 10px; border-width: 2px; border-style: dashed; opacity: .6; box-shadow: none; }
   .pin.stock.mada { opacity: .9; border-style: solid; }
+
+  /* ---- 月の画面(大きな字の月カレンダー。2026-12-03 Taku「老眼で Google の月表示が読めない」) ----
+     白い紙に黒い字・日曜と祝日は赤・土曜は青・予定は色の塗りつぶし。字は BIZ UDPGothic、大きさは3段階 */
+  #month[hidden] { display: none; }
+  #month {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    --ink: var(--text); --cell: var(--card); --muted: var(--chip);
+    --sun: #c8102e; --sat: #0a58c2; --sel: #fff4c2;
+    --mfs: 17px; --mchip: 15px; --mnum: 20px; --mbig: 24px;
+    font: var(--mfs)/1.5 "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", sans-serif;
+  }
+  #month[data-size="2"] { --mfs: 19px; --mchip: 18px; --mnum: 24px; --mbig: 28px; }
+  #month[data-size="3"] { --mfs: 21px; --mchip: 21px; --mnum: 28px; --mbig: 32px; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #month { --sun: #ff6b7d; --sat: #6aa7ff; --sel: #3a3315; } }
+  :root[data-theme="dark"] #month { --sun: #ff6b7d; --sat: #6aa7ff; --sel: #3a3315; }
+  #month * { min-width: 0; }
+  #month button { font: inherit; color: inherit; }
+  #month button:focus-visible { outline: 3px solid var(--sat); outline-offset: 2px; }
+  #month .m-wrap { max-width: 1240px; margin: 0 auto; padding: 14px max(16px, 3vw) calc(env(safe-area-inset-bottom) + 40px); }
+  #month .m-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 14px; }
+  #month .m-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  #month h1 { margin: 0; font-size: clamp(30px, 6vw, 46px); line-height: 1.05; font-weight: 700; white-space: nowrap; }
+  #month h1 small { font-size: .5em; font-weight: 400; color: var(--sub); margin-left: .3em; }
+  #month .m-nav { flex: none; min-width: 48px; min-height: 48px; border: 2px solid var(--ink); border-radius: 12px; background: transparent; font-size: 24px; font-weight: 700; line-height: 1; }
+  #month .m-nav.txt { font-size: 16px; padding: 0 12px; }
+  #month .m-ctrls { display: flex; flex-wrap: wrap; gap: 10px; }
+  #month .m-seg { display: inline-flex; border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; }
+  #month .m-seg button { border: 0; background: transparent; min-height: 44px; min-width: 56px; padding: 0 14px; font-size: 17px; font-weight: 700; }
+  #month .m-seg button + button { border-left: 2px solid var(--ink); }
+  #month .m-seg button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+  #month .m-bar { display: block; width: 100%; margin: 0 0 12px; border: 2px solid var(--sun); border-radius: 12px; padding: 10px 14px; text-align: left; background: var(--cell); font-size: 16px; font-weight: 700; line-height: 1.4; }
+  #month .m-bar.plain { border-color: var(--ink); }
+  #month .m-bar small { display: block; color: var(--sub); font-weight: 400; font-size: 14px; }
+  #month .m-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  /* iPhone の幅: 色のボタンは1列にして横に流す(月のマスが下に押し出されないように)。「今月」は入らなければ下の段へ */
+  @media (max-width: 600px) {
+    #month .m-legend { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-right: -12px; padding-right: 12px; }
+    #month .m-legend::-webkit-scrollbar { display: none; }
+    #month .m-lg { flex: none; }
+    #month h1 { font-size: clamp(26px, 7.4vw, 34px); }
+  }
+  #month .m-lg { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 10px; border: 2px solid var(--line); border-radius: 999px; background: var(--cell); font-size: 16px; }
+  #month .m-lg i { width: 22px; height: 22px; border-radius: 6px; flex: none; }
+  #month .m-lg b { font-variant-numeric: tabular-nums; color: var(--sub); font-weight: 400; }
+  #month .m-lg[aria-pressed=false] { opacity: .4; text-decoration: line-through; }
+  #month .m-main { display: grid; gap: 18px; }
+  @media (min-width: 1040px) { #month .m-main { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; } #month .m-panel { position: sticky; top: 12px; } }
+  #month .m-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 2px solid var(--ink); border-radius: 14px; overflow: hidden; background: var(--line); gap: 1px; }
+  #month .m-dow { background: var(--muted); text-align: center; font-weight: 700; font-size: 17px; padding: 6px 0; }
+  #month .m-dow.su { color: var(--sun); } #month .m-dow.sa { color: var(--sat); }
+  #month .m-day { display: flex; flex-direction: column; align-items: stretch; gap: 3px; background: var(--cell); border: 0; border-radius: 0; padding: 5px 4px 6px; min-height: calc(var(--mchip) * 5.6); text-align: left; }
+  #month .m-day.out { background: var(--muted); }
+  #month .m-day.sel { background: var(--sel); }
+  #month .m-dn { display: flex; align-items: baseline; gap: 6px; font-size: var(--mnum); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; padding-left: 2px; }
+  #month .su .m-dn, #month .hol .m-dn { color: var(--sun); } #month .sa .m-dn { color: var(--sat); }
+  #month .today .m-dn span { background: var(--ink); color: var(--bg); border-radius: 999px; padding: 1px 8px; margin-left: -4px; }
+  #month .m-hn { font-size: 13px; font-weight: 400; color: var(--sun); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #month .m-hn.plain { color: var(--sub); }
+  #month .m-chip { border-radius: 6px; padding: 2px 5px; font-size: var(--mchip); font-weight: 700; line-height: 1.2; color: #fff; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-all; }
+  #month .m-chip .tm { display: none; font-weight: 400; font-size: .85em; margin-right: 4px; }
+  @media (min-width: 720px) { #month .m-chip .tm { display: inline; } }
+  #month .m-chip.tent { background: transparent !important; color: var(--sun) !important; border: 2px dashed var(--sun); padding: 1px 4px; }
+  /* 日常の行きたい場所(枠だけ)・旅行の行き先(左に旅行の色)・旅行の期間の帯(日をまたいでつながる) */
+  #month .m-chip.place { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px var(--sub); }
+  #month .m-chip.trip { background: transparent; color: var(--ink); border-left: 5px solid var(--bar); border-radius: 0 6px 6px 0; }
+  #month .m-band { display: block; margin: 0 -4px; padding: 2px 6px; font-size: var(--mchip); font-weight: 700; line-height: 1.2; color: #fff; background: var(--bar); white-space: nowrap; overflow: hidden; }
+  #month .m-band.s { margin-left: 0; border-radius: 6px 0 0 6px; } #month .m-band.e { margin-right: 0; border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+  #month .m-band.run { overflow: visible; position: relative; z-index: 1; }
+  #month .m-go { display: flex; align-items: center; min-height: 52px; margin-top: 10px; padding: 8px 14px; border: 2px solid var(--ink); border-left: 8px solid var(--bar, var(--ink)); border-radius: 12px; font-size: calc(var(--mfs) + 1px); font-weight: 700; color: var(--ink); text-decoration: none; background: var(--cell); }
+  #month .m-go::after { content: "›"; margin-left: auto; padding-left: 10px; font-size: 1.3em; line-height: 1; }
+  #month .m-list .m-go { min-height: 44px; font-size: var(--mfs); margin-top: 6px; }
+  @media (max-width: 600px) { #month .m-band { margin: 0 -2px; padding: 1px 3px; } #month .m-band.s { margin-left: 0; } #month .m-band.e { margin-right: 0; } }
+  #month .m-more { font-size: 15px; font-weight: 700; color: var(--sub); padding-left: 3px; }
+  #month .m-panel, #month .m-list { border: 2px solid var(--ink); border-radius: 14px; padding: 16px 18px; background: var(--cell); }
+  #month .m-panel h2 { margin: 0 0 10px; font-size: var(--mbig); line-height: 1.15; }
+  #month .m-panel h2 .w, #month .m-list h3 .w { font-size: .75em; margin-left: .2em; }
+  #month .m-rows { list-style: none; margin: 0; padding: 0; }
+  #month .m-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; padding: 12px 0 12px 14px; border-top: 1px solid var(--line); position: relative; }
+  #month .m-row:first-child { border-top: 0; }
+  #month .m-row::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 7px; border-radius: 4px; background: var(--bar); }
+  #month .m-row.tentrow::before { background: repeating-linear-gradient(180deg, var(--sun) 0 6px, transparent 6px 10px); }
+  #month .m-row .t { font-size: calc(var(--mfs) + 3px); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #month .m-row .t small { display: block; font-size: 15px; font-weight: 400; color: var(--sub); }
+  #month .m-row .n { font-size: calc(var(--mfs) + 3px); font-weight: 700; line-height: 1.3; }
+  #month .m-row .p { grid-column: 2; font-size: 16px; color: var(--sub); }
+  #month .m-empty { color: var(--sub); margin: 4px 0; }
+  #month .m-list h3 { margin: 22px 0 4px; font-size: var(--mbig); }
+  #month .m-list h3:first-child { margin-top: 0; }
+  #month .m-list h3.su, #month .m-list h3.hol { color: var(--sun); } #month .m-list h3.sa { color: var(--sat); }
+  #month .m-note { margin-top: 18px; font-size: 14px; color: var(--sub); }
+  #month [hidden] { display: none !important; }
+  @media (max-width: 600px) {
+    #month .m-wrap { padding: 12px 12px calc(env(safe-area-inset-bottom) + 32px); }
+    #month .m-day { padding: 4px 2px 5px; gap: 2px; }
+    #month .m-chip { padding: 1px 3px; border-radius: 5px; } #month .m-chip.tent { padding: 0 2px; }
+    #month .m-dow { font-size: 15px; } #month .m-panel, #month .m-list { padding: 14px; }
+  }
+  /* 月の画面では、地図・カード・旅行の部品を出さない */
+  body.month #map, body.month #panel, body.month .trip-pick, body.month #addTrip, body.month #nowBtn, body.month #toolBtn, body.month #days { display: none; }
+  .mode-tabs a { white-space: nowrap; }
 </style>
 </head>
 <body>
 <header>
-  <nav class="mode-tabs" id="modeTabs" aria-label="旅行と日常の切りかえ">
-    <a href="?mode=trip" data-mode="trip">✈︎ 旅行</a><a href="?mode=daily" data-mode="daily">🏠 日常</a>
+  <nav class="mode-tabs" id="modeTabs" aria-label="旅行・日常・月の切りかえ">
+    <a href="?mode=trip" data-mode="trip">✈︎ 旅行</a><a href="?mode=daily" data-mode="daily">🏠 日常</a><a href="?mode=month" data-mode="month">📅 月</a>
   </nav>
   <div class="day-title" id="dayTitle" hidden></div>
   <div class="trip-pick"><select id="tripSel" aria-label="旅行の切りかえ"><option>読みこみ中…</option></select></div>
@@ -466,6 +566,38 @@
   <button id="shiftBar" type="button" hidden></button>
   <button id="visitBar" type="button" hidden></button>
 </header>
+<!-- 月の画面(?mode=month)。予定は開いた時に Google カレンダーから読む(このページのファイルには入れない) -->
+<main id="month" hidden>
+  <div class="m-wrap">
+    <div class="m-top">
+      <div class="m-title">
+        <button type="button" class="m-nav" id="mPrev" aria-label="前の月">‹</button>
+        <h1 id="mTitle"></h1>
+        <button type="button" class="m-nav" id="mNext" aria-label="次の月">›</button>
+        <button type="button" class="m-nav txt" id="mToday" hidden>今月</button>
+      </div>
+      <div class="m-ctrls">
+        <div class="m-seg" role="group" aria-label="出すもの">
+          <button id="mkTrip" type="button">✈︎ 旅行</button><button id="mkDaily" type="button">🏠 日常</button>
+        </div>
+        <div class="m-seg" role="group" aria-label="表示">
+          <button id="mvMonth" type="button">月</button><button id="mvList" type="button">一覧</button>
+        </div>
+        <div class="m-seg" role="group" aria-label="文字の大きさ">
+          <button id="ms1" type="button">大</button><button id="ms2" type="button">特大</button><button id="ms3" type="button">最大</button>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="m-bar" id="mBar" hidden></button>
+    <div class="m-legend" id="mLegend" aria-label="色で絞る"></div>
+    <div class="m-main" id="mMonthView">
+      <div class="m-grid" id="mGrid"></div>
+      <section class="m-panel" id="mPanel" aria-live="polite"></section>
+    </div>
+    <section class="m-list" id="mListView" hidden></section>
+    <p class="m-note" id="mNote"></p>
+  </div>
+</main>
 <div id="map" role="region" aria-label="地図"></div>
 <div id="panel">
   <form id="dailyAdd" hidden autocomplete="off">
@@ -2510,11 +2642,300 @@ async function setupDaily() {
   $('#nowBtn').textContent = date === t ? '今ここ' : '今日へ';
   return true;
 }
-// 旅行 ↔ 日常: タブを押すか、上の帯を左右にスワイプ。最後に開いた方を覚える
+// ---- 月の画面(?mode=month。2026-12-03 Taku「トップにワンタップで出る、大きな字の月カレンダー」) ----
+// 予定は開いた時に Google カレンダーから読むだけ(書きかえない)。説明欄は読まない(予約番号などが入っているため。fields で外している)。
+// 読めた月は端末(localStorage)にだけ覚え、つながりが切れていても見られる。公開のファイルには予定を入れない。
+let MONTH = false;
+const M_CACHE = 'month-cache', M_OFF = 'month-off', M_SIZE = 'month-size', M_VIEW = 'month-view';
+// 予定に付けた Google の色(colorId)を、白い字が読めるように少し濃くしたもの
+const M_EVCOL = { 1: ['#5c6bc0', 'ラベンダー'], 2: ['#1e8e5a', 'セージ'], 3: ['#8e24aa', 'ブドウ'], 4: ['#d8506a', 'フラミンゴ'], 5: ['#f6bf26', 'バナナ'], 6: ['#e64a19', 'ミカン'],
+                  7: ['#0277bd', 'ピーコック'], 8: ['#546e7a', 'グラファイト'], 9: ['#3f51b5', 'ブルーベリー'], 10: ['#0b8043', 'バジル'], 11: ['#c62828', 'トマト'] };
+const M_HOLIDAY_CAL = 'ja.japanese#holiday@group.v.calendar.google.com';
+const mPad = n => String(n).padStart(2, '0');
+const mKey = (y, m, d) => `${y}-${mPad(m + 1)}-${mPad(d)}`;
+const mYM = (y, m) => `${y}-${mPad(m + 1)}`;
+const jstDate = dt => new Date(Date.parse(dt) + 9 * 3600000).toISOString().slice(0, 10);
+const mDow = k => new Date(k + 'T00:00:00Z').getUTCDay();
+const mLum = hex => { const n = parseInt(String(hex || '#546e7a').slice(1), 16); return Math.max(.05, (.299 * (n >> 16) + .587 * (n >> 8 & 255) + .114 * (n & 255)) / 255); };
+// 色を少し濃くし、明るい色(黄色など)には黒い字を選ぶ
+function mTone(hex, dark = 1) {
+  const n = parseInt(String(hex || '#546e7a').slice(1), 16);
+  const [r, g, b] = [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * dark));
+  const lum = (.299 * r + .587 * g + .114 * b) / 255;
+  return { bg: '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join(''), fg: lum > .62 ? '#2b2100' : '#fff' };
+}
+// 月のマスに出す短い名前: 【仮】と括弧の中を落とし、空白で分かれていれば後ろの言葉(「ホンダフィット 車検」→「車検」)。短ければつなげる
+function mShort(name) {
+  const s = String(name).replace(/^【[^】]*】\s*/, '').replace(/[(（\[［][^)）\]］]*[)）\]］]/g, '').trim();
+  const parts = s.split(/[\s　]+/).filter(Boolean);
+  if (parts.length < 2) return s || name;
+  if (parts.join('').length <= 6) return parts.join('');
+  const last = parts[parts.length - 1];
+  return /^[\d０-９]/.test(last) || last.length < 2 ? parts[0] : last;
+}
+let mY, mM, mSel, mSeq = 0, mState = 'off';
+let mData = { at: 0, ev: [], hol: {} };
+let mOff = new Set(), mSize = '1', mView = 'month';
+const mCacheAll = () => { try { return JSON.parse(localStorage.getItem(M_CACHE) || '{}') || {}; } catch (e) { return {}; } };
+function mCacheSave(ym, d) {
+  const all = mCacheAll(); all[ym] = d;
+  const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 6);   // 新しく読んだ6か月ぶんだけ覚える
+  try { localStorage.setItem(M_CACHE, JSON.stringify(Object.fromEntries(keep))); } catch (e) {}
+}
+// その月の予定を、つないでいる全部のカレンダーから読む(祝日のカレンダーは日付の赤と名前に使う)
+async function monthRead(y, m) {
+  const r = await gapi('users/me/calendarList?minAccessRole=reader');
+  const all = (r.items || []).filter(c => !c.hidden);
+  const mine = all.find(c => c.primary);
+  if (mine) store('localStorage', GCAL_HINT_KEY, mine.id);
+  const cals = all.filter(c => !/#(holiday|contacts|weather)@/.test(c.id));
+  const holId = (all.find(c => /#holiday@/.test(c.id)) || { id: M_HOLIDAY_CAL }).id;
+  const from = mKey(y, m, 1), to = m === 11 ? mKey(y + 1, 0, 1) : mKey(y, m + 1, 1);
+  const range = { timeMin: from + 'T00:00:00+09:00', timeMax: to + 'T00:00:00+09:00', singleEvents: 'true', orderBy: 'startTime', maxResults: '250' };
+  const q = new URLSearchParams({ ...range, fields: 'items(id,status,summary,location,colorId,start,end)' });   // 説明欄は読まない
+  const qh = new URLSearchParams({ ...range, fields: 'items(summary,description,start)' });
+  const skip = e => { if (e.auth) throw e; return null; };
+  const [hr, ...lists] = await Promise.all([
+    gapi(`calendars/${encodeURIComponent(holId)}/events?${qh}`).catch(skip),
+    ...cals.map(c => gapi(`calendars/${encodeURIComponent(c.id)}/events?${q}`).then(r => ({ c, ev: r.items || [] })).catch(skip))]);
+  if (lists.length && lists.every(x => !x)) throw new Error('gcal');
+  const hol = {};
+  for (const e of hr?.items || []) {
+    if (!e.start?.date) continue;
+    const red = !/祭日|Observance/i.test(e.description || '');   // 祝日は赤。行事(クリスマスなど)は名前だけ
+    hol[e.start.date] = hol[e.start.date] ? { n: hol[e.start.date].n + '・' + e.summary, red: hol[e.start.date].red || red } : { n: e.summary, red };
+  }
+  const ev = [];
+  for (const x of lists) for (const e of x?.ev || []) {
+    if (e.status === 'cancelled') continue;
+    const c = x.c, name = e.summary || '(名前なし)';
+    const calLabel = c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー');
+    const col = M_EVCOL[e.colorId];
+    // 色のない予定はカレンダーの色。うすい色のカレンダーは、白い字が読める濃さまで下げる
+    const tone = col ? mTone(col[0]) : mTone(c.backgroundColor, Math.min(.85, .42 / mLum(c.backgroundColor)));
+    const o = { t: name, s: mShort(name), k: col ? 'e' + e.colorId : 'k' + c.id, lab: col ? col[1] : calLabel, bg: tone.bg, fg: tone.fg };
+    if (/^【仮】/.test(name)) o.tent = 1;
+    if (e.location) o.p = e.location;
+    if (e.start?.date) {
+      o.all = 1; o.d = e.start.date;
+      const last = addDays(e.end?.date || addDays(o.d, 1), -1);
+      if (last > o.d) o.e = last;
+    } else if (e.start?.dateTime) {
+      o.d = jstDate(e.start.dateTime); o.tm = jstHM(e.start.dateTime);
+      const end = e.end?.dateTime || e.start.dateTime;
+      let ed = jstDate(end); o.te = jstHM(end);
+      if (ed > o.d && o.te === '00:00') { ed = addDays(ed, -1); o.te = '24:00'; }   // 夜中の0時までの予定は、その日のうち
+      if (ed > o.d) o.e = ed;
+    } else continue;
+    ev.push(o);
+  }
+  return { at: Date.now(), ev, hol };
+}
+// ---- 旅行/日常の切りかえ(2026-12-03 Taku「旅行・日常のタブと連携して、月に出すものを切りかえる」) ----
+// 日常: Google カレンダーの予定 + この端末の行きたい場所(daily-plans)。旅行: 旅行(trips.json と下書き)の期間の帯 + その日の行き先。
+let mKind = 'daily', mTrips = [], mTripDays = {}, mPlaces = [];
+const M_TRIPCOL = ['#00796b', '#c2410c', '#6d28d9', '#0369a1', '#b91c1c'];
+const mTripCol = t => M_TRIPCOL[Math.max(0, mTrips.indexOf(t)) % M_TRIPCOL.length];
+const mTripName = t => String(t.name || '旅行').replace(/^\d{4}年\d{1,2}月\s*/, '') + (t.draft ? '(下書き)' : '');
+const mTripsOn = k => mTrips.filter(t => t.start <= k && k <= (t.end || t.start));
+const mTripNo = (t, k) => Math.round((Date.parse(k) - Date.parse(t.start)) / 86400000) + 1;
+const mTripHref = (t, k) => `?trip=${encodeURIComponent(t.id)}&day=${encodeURIComponent((mTripDays[t.id] || []).find(d => d.data.date === k)?.id || 'day' + mTripNo(t, k))}`;
+// 旅行のその日の行き先(移動は出さない)。この端末で足した場所(trip-extra)も入れる
+function mTripEv(k) {
+  const out = [];
+  for (const t of mTripsOn(k)) {
+    const day = (mTripDays[t.id] || []).find(d => d.data.date === k);
+    const list = [...(day?.data.items || []).filter(it => it.type !== 'move'), ...(loadExtra()[t.id + '|' + k] || [])];
+    for (const it of list) if (it.name) out.push({ d: k, t: it.name, s: it.name, tm: it.time || '', te: it.end || '', k: 'trip-' + t.id, lab: mTripName(t), bg: mTripCol(t), trip: 1 });
+  }
+  return out;
+}
+// 日常の行きたい場所(その端末の中だけ)。カレンダーから来た予定と同じ名前のものは二重に出さない
+function mPlacesRead() {
+  const all = loadDaily(), ym = mYM(mY, mM), out = [];
+  for (const [k, list] of Object.entries(all)) {
+    if (!k.startsWith(ym) || !Array.isArray(list)) continue;
+    for (const x of list) {
+      if (!x || !x.name || x.gcal || mData.ev.some(ev => ev.t === x.name && k >= ev.d && k <= (ev.e || ev.d))) continue;
+      out.push({ d: k, t: x.name, s: mShort(x.name), tm: x.time || '', k: 'place', lab: '行きたい場所', bg: 'var(--sub)', place: 1 });
+    }
+  }
+  return out;
+}
+// その月にかかる旅行の日ごとのファイルを読む(読めたら出し直す)
+function mTripsLoad() {
+  const from = mKey(mY, mM, 1), to = mKey(mY, mM, 31);
+  mTrips.filter(t => t.start <= to && (t.end || t.start) >= from && !(t.id in mTripDays)).forEach(t => {
+    mTripDays[t.id] = [];
+    loadDays(t).then(days => { mTripDays[t.id] = days; monthRender(); }).catch(() => { delete mTripDays[t.id]; });
+  });
+}
+const mUrl = () => { const p = ['mode=month']; if (mYM(mY, mM) !== todayStr().slice(0, 7)) p.push('ym=' + mYM(mY, mM)); p.push('show=' + mKind); return '?' + p.join('&'); };
+function mLinks(k) {
+  const trips = mTripsOn(k).map(t => `<a class="m-go" data-mode="trip" href="${esc(mTripHref(t, k))}" style="--bar:${mTripCol(t)}">✈︎ ${esc(mTripName(t))} ${mTripNo(t, k)}日目の画面を開く</a>`);
+  const daily = `<a class="m-go" data-mode="daily" href="${esc(dailyHref(k))}">🏠 この日の日常の画面を開く</a>`;
+  return (mKind === 'trip' ? [...trips, daily] : [daily, ...trips]).join('');
+}
+const mOn = ev => !mOff.has(ev.k);
+const mStart = (ev, k) => ev.d < k ? '00:00' : (ev.tm || '');
+const mEvOn = k => (mKind === 'trip' ? mTripEv(k) : [...mData.ev, ...mPlaces]).filter(ev => mOn(ev) && k >= ev.d && k <= (ev.e || ev.d)).sort((a, b) => mKind === 'trip' ? 0 : (b.all || 0) - (a.all || 0) || mStart(a, k).localeCompare(mStart(b, k)));   // 旅行は行く順のまま
+const mLabel = k => `${+k.slice(5, 7)}月${+k.slice(8)}日<span class="w">(${WEEK[mDow(k)]})</span>`;
+const mCls = k => { const w = mDow(k); return (w === 0 ? 'su' : w === 6 ? 'sa' : '') + (mData.hol[k]?.red ? ' hol' : ''); };
+function mTimeOf(ev, k) {
+  if (ev.all) return '終日';
+  if (ev.e && k > ev.d) return k === ev.e ? '〜' + ev.te : '終日';
+  if (ev.e) return `${ev.tm}<small>〜${ev.e === addDays(ev.d, 1) ? '翌' : ''}${ev.te}</small>`;
+  return ev.tm + (ev.te && ev.te !== ev.tm ? `<small>〜${ev.te}</small>` : '');
+}
+function mRows(k) {
+  const list = mEvOn(k);
+  if (!list.length) return `<p class="m-empty">${mKind !== 'trip' ? '予定はありません' : mTripsOn(k).length ? '行き先はまだ入っていません' : 'この日は旅行がありません'}</p>`;
+  return '<ul class="m-rows">' + list.map(ev => `<li class="m-row${ev.tent ? ' tentrow' : ''}" style="--bar:${ev.bg}"><span class="t">${mTimeOf(ev, k)}</span><span class="n">${esc(ev.t)}</span>${ev.p ? `<span class="p">${esc(ev.p)}</span>` : ev.place ? '<span class="p">行きたい場所</span>' : ''}</li>`).join('') + '</ul>';
+}
+// 旅行の期間の帯(月のマスの一番上)。名前は旅行の初日・週の頭・月の頭に出し、となりのマスへはみ出して読めるようにする
+function mBands(k, d) {
+  if (mKind !== 'trip') return '';
+  return mTripsOn(k).filter(t => !mOff.has('trip-' + t.id)).map(t => {
+    const s = k === t.start, e = k === (t.end || t.start), lab = s || d === 1 || mDow(k) === 0;
+    return `<span class="m-band${s ? ' s' : ''}${e ? ' e' : ''}${lab && !e && mDow(k) !== 6 ? ' run' : ''}" style="--bar:${mTripCol(t)}">${lab ? esc(mTripName(t)) : '&nbsp;'}</span>`;
+  }).join('');
+}
+const mAtText = at => { const d = new Date(at + 9 * 3600000); return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${d.getUTCHours()}:${mPad(d.getUTCMinutes())}`; };
+function monthRender() {
+  const today = todayStr(), days = new Date(Date.UTC(mY, mM + 1, 0)).getUTCDate(), first = mDow(mKey(mY, mM, 1));
+  const inMonth = ev => ev.d <= mKey(mY, mM, days) && (ev.e || ev.d) >= mKey(mY, mM, 1);
+  $('#month').dataset.size = mSize;
+  mPlaces = mKind === 'daily' ? mPlacesRead() : [];
+  $('#mTitle').innerHTML = `${mM + 1}月の${mKind === 'trip' ? '旅行' : '予定'}<small>${mY}年</small>`;
+  $('#mkTrip').setAttribute('aria-pressed', mKind === 'trip');
+  $('#mkDaily').setAttribute('aria-pressed', mKind === 'daily');
+  $('#mToday').hidden = mYM(mY, mM) === today.slice(0, 7);
+  ['1', '2', '3'].forEach(s => $('#ms' + s).setAttribute('aria-pressed', s === mSize));
+  $('#mvMonth').setAttribute('aria-pressed', mView === 'month');
+  $('#mvList').setAttribute('aria-pressed', mView === 'list');
+  $('#mMonthView').hidden = mView !== 'month';
+  $('#mListView').hidden = mView !== 'list';
+  // つながっていない・許可が切れた時の帯(日常の画面の帯と同じ言葉)
+  const bar = $('#mBar'), cached = mData.at ? `<small>${mAtText(mData.at)} に読んだ予定を出しています</small>` : '';
+  bar.hidden = mKind === 'trip' || mState === 'on' || mState === 'reading' || !GOOGLE_CLIENT_ID;
+  if (mState === 'ng') { bar.className = 'm-bar'; bar.innerHTML = '⚠️ カレンダーを読めませんでした <small>(タップでもう一度読む)</small>' + cached; bar.onclick = monthLoad; }
+  else if (mState === 'off') {
+    bar.className = 'm-bar' + (gcalWas() && store('sessionStorage', 'gcal-err') ? '' : ' plain');
+    bar.innerHTML = gcalBarHtml('off') + cached; bar.onclick = () => gcalConnect(false);
+  }
+  // 色のボタン(押すとその色の予定を出し入れ)
+  const groups = {};
+  let src = [...mData.ev, ...mPlaces].filter(inMonth);
+  if (mKind === 'trip') { src = []; const keep = mOff; mOff = new Set(); for (let d = 1; d <= days; d++) src.push(...mTripEv(mKey(mY, mM, d))); mOff = keep; }
+  src.forEach(ev => { (groups[ev.k] = groups[ev.k] || { n: 0, ev }).n++; });
+  $('#mLegend').innerHTML = Object.entries(groups).sort((a, b) => b[1].n - a[1].n).map(([k, g]) =>
+    `<button type="button" class="m-lg" data-k="${esc(k)}" aria-pressed="${!mOff.has(k)}"><i style="background:${g.ev.bg}"></i>${esc(g.ev.lab)} <b>${g.n}件</b></button>`).join('');
+  // 月のマス
+  const maxN = mSize === '1' ? 4 : 3;
+  let h = [...WEEK].map((w, i) => `<div class="m-dow ${i === 0 ? 'su' : i === 6 ? 'sa' : ''}">${w}</div>`).join('');
+  for (let i = 0; i < first; i++) h += '<div class="m-day out"></div>';
+  for (let d = 1; d <= days; d++) {
+    const k = mKey(mY, mM, d), list = mEvOn(k), hol = mData.hol[k];
+    const bands = mBands(k, d), room = bands ? maxN - 1 : maxN;
+    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}" style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${esc(ev.s)}</span>`).join('');
+    const more = list.length > room ? `<span class="m-more">ほか${list.length - room}件</span>` : '';
+    h += `<button type="button" class="m-day ${mCls(k)}${k === today ? ' today' : ''}${k === mSel ? ' sel' : ''}" data-k="${k}" aria-label="${d}日 ${mKind === 'trip' ? '行き先' : '予定'}${list.length}件"><span class="m-dn"><span>${d}</span></span>${hol ? `<span class="m-hn${hol.red ? '' : ' plain'}">${esc(hol.n)}</span>` : ''}${bands}${chips}${more}</button>`;
+  }
+  for (let i = (7 - (first + days) % 7) % 7; i > 0; i--) h += '<div class="m-day out"></div>';
+  $('#mGrid').innerHTML = h;
+  // 選んだ日の予定(大きな字)
+  const holSel = mData.hol[mSel];
+  $('#mPanel').innerHTML = `<h2>${mLabel(mSel)}${mSel === today ? ' 今日' : ''}</h2>${holSel ? `<p class="m-empty">${esc(holSel.n)}</p>` : ''}${mRows(mSel)}${mLinks(mSel)}`;
+  // 一覧(予定のある日だけ、日ごとに縦に)
+  let l = '';
+  for (let d = 1; d <= days; d++) {
+    const k = mKey(mY, mM, d);
+    if (!mEvOn(k).length && !(mKind === 'trip' && mTripsOn(k).length)) continue;
+    l += `<h3 class="${mCls(k)}">${mLabel(k)}${k === today ? ' 今日' : ''}${mData.hol[k] ? ' ' + esc(mData.hol[k].n) : ''}</h3>${mRows(k)}${mLinks(k)}`;
+  }
+  $('#mListView').innerHTML = l || `<p class="m-empty">${mKind === 'trip' ? 'この月に旅行はありません' : mState === 'reading' ? '読みこみ中…' : '表示する予定がありません'}</p>`;
+  $('#mNote').textContent = mKind === 'trip'
+    ? '旅行の期間を色の帯で、その日の行き先を帯の下に出しています。日付を押すと、その日の行き先と「何日目の画面を開く」ボタンが出ます。「🏠 日常」に切りかえると、カレンダーの予定と行きたい場所が出ます。'
+    : (mState === 'reading' ? '読みこみ中… ' : mState === 'on' ? `Google カレンダーから読みました(${mAtText(mData.at)})。` : '') +
+    '枠だけの札は、日常の画面で足した行きたい場所です。色は Google カレンダーで付けた色を、読みやすいように少し濃くしています。点線の枠は【仮】の予定です。色のボタンを押すと、その色の予定を隠したり出したりできます。予定はこの端末の中にだけ覚えます(公開のページには入りません)。';
+}
+// その月を出す: 端末に覚えた分をすぐ出し、つながっていれば読み直して出し直す
+async function monthLoad() {
+  const ym = mYM(mY, mM), seq = ++mSeq;
+  mData = mCacheAll()[ym] || { at: 0, ev: [], hol: {} };
+  mState = gcalToken() ? 'reading' : 'off';
+  monthRender();
+  if (!gcalToken()) return;
+  try {
+    const d = await monthRead(mY, mM);
+    if (seq !== mSeq) return;
+    mData = d; mState = 'on'; mCacheSave(ym, d);
+  } catch (e) { if (seq !== mSeq) return; mState = e.auth ? 'off' : 'ng'; }
+  monthRender();
+}
+function monthGo(y, m) {
+  mY = y + Math.floor(m / 12); mM = ((m % 12) + 12) % 12;
+  const today = todayStr();
+  mSel = today.startsWith(mYM(mY, mM)) ? today : mKey(mY, mM, 1);
+  history.replaceState(null, '', mUrl());
+  mTripsLoad();
+  monthLoad();
+}
+function setupMonth() {
+  MONTH = true;
+  document.body.classList.add('month');
+  $('#month').hidden = false;
+  document.querySelectorAll('#modeTabs a').forEach(a => {
+    a.classList.toggle('on', a.dataset.mode === 'month');
+    if (a.dataset.mode !== 'month') a.addEventListener('click', () => store('localStorage', MODE_KEY, a.dataset.mode));
+  });
+  // 字は BIZ UDPGothic(読みやすさのためにつくられた字)。月の画面を開いた時だけ読む
+  const f = document.createElement('link');
+  f.rel = 'stylesheet'; f.href = 'https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap';
+  document.head.appendChild(f);
+  // 前につないだ端末で切れていたら、開いた時に1回だけ見えないつなぎ直しをする(日常の画面と同じ)
+  if (GOOGLE_CLIENT_ID && !gcalToken() && gcalWas() && !store('sessionStorage', 'gcal-silent-tried') && navigator.onLine !== false) {
+    store('sessionStorage', 'gcal-silent-tried', '1');
+    gcalConnect(true);
+    return;
+  }
+  try { mOff = new Set(JSON.parse(store('localStorage', M_OFF) || '[]')); } catch (e) { mOff = new Set(); }
+  mSize = ['1', '2', '3'].includes(store('localStorage', M_SIZE)) ? store('localStorage', M_SIZE) : '1';
+  mView = store('localStorage', M_VIEW) === 'list' ? 'list' : 'month';
+  $('#mGrid').addEventListener('click', e => {
+    const b = e.target.closest('button.m-day'); if (!b) return;
+    mSel = b.dataset.k; monthRender();
+    if (window.innerWidth < 1040) $('#mPanel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+  });
+  $('#mLegend').addEventListener('click', e => {
+    const b = e.target.closest('.m-lg'); if (!b) return;
+    const k = b.dataset.k; mOff.has(k) ? mOff.delete(k) : mOff.add(k);
+    store('localStorage', M_OFF, JSON.stringify([...mOff])); monthRender();
+  });
+  ['1', '2', '3'].forEach(s => $('#ms' + s).addEventListener('click', () => { mSize = s; store('localStorage', M_SIZE, s); monthRender(); }));
+  $('#mvMonth').addEventListener('click', () => { mView = 'month'; store('localStorage', M_VIEW, mView); monthRender(); });
+  $('#mvList').addEventListener('click', () => { mView = 'list'; store('localStorage', M_VIEW, mView); monthRender(); });
+  // 旅行/日常: リンクの指定(show=)→ その前に見ていた方 → 最後に開いた方(trip-mode)→ 日常
+  const want = Q.get('show') || store('sessionStorage', 'last-mode') || store('localStorage', MODE_KEY);
+  mKind = want === 'trip' ? 'trip' : 'daily';
+  const setKind = kind => { mKind = kind; history.replaceState(null, '', mUrl()); monthRender(); };
+  $('#mkTrip').addEventListener('click', () => setKind('trip'));
+  $('#mkDaily').addEventListener('click', () => setKind('daily'));
+  // 詳細から日常・旅行の画面へ飛ぶ時は、タブを押した時と同じく「最後に開いた方」を覚える
+  $('#month').addEventListener('click', e => { const a = e.target.closest('a.m-go'); if (a) store('localStorage', MODE_KEY, a.dataset.mode); });
+  loadTrips().then(l => { mTrips = l.sort((a, b) => a.start < b.start ? -1 : 1); mTripsLoad(); monthRender(); });
+  $('#mPrev').addEventListener('click', () => monthGo(mY, mM - 1));
+  $('#mNext').addEventListener('click', () => monthGo(mY, mM + 1));
+  $('#mToday').addEventListener('click', () => { const t = todayStr(); monthGo(+t.slice(0, 4), +t.slice(5, 7) - 1); });
+  const t = todayStr(), ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(Q.get('ym') || '') ? Q.get('ym') : t.slice(0, 7);
+  monthGo(+ym.slice(0, 4), +ym.slice(5, 7) - 1);
+}
+
+// 旅行 ↔ 日常: タブを押すか、上の帯を左右にスワイプ。最後に開いた方を覚える(月の画面は覚えない。開いた時はいつも旅行か日常)
 function setupModeTabs() {
   document.querySelectorAll('#modeTabs a').forEach(a => {
-    a.classList.toggle('on', (a.dataset.mode === 'daily') === DAILY);
-    a.addEventListener('click', () => store('localStorage', MODE_KEY, a.dataset.mode));
+    a.classList.toggle('on', a.dataset.mode === (DAILY ? 'daily' : 'trip'));
+    if (a.dataset.mode !== 'month') a.addEventListener('click', () => store('localStorage', MODE_KEY, a.dataset.mode));
   });
   let x0 = null, y0 = 0;
   const go = mode => { if ((mode === 'daily') === DAILY) return; store('localStorage', MODE_KEY, mode); location.href = '?mode=' + mode; };
@@ -2575,6 +2996,7 @@ async function setupTrip() {
 
 async function main() {
   if (gcalCatchReturn()) return;   // Google のログインから戻ってきた時は、見ていた日を開き直す
+  if (Q.get('mode') === 'month') { setupMonth(); return; }   // 月の画面は地図を使わない
   setupAddSheet();
   setupTools();
   trips = await loadTrips();
@@ -2585,6 +3007,7 @@ async function main() {
                (tripToday ? 'trip' : null) || store('localStorage', MODE_KEY) || 'daily';
   if (mode === 'daily' && (await setupDaily()) === false) return;   // 取り込んだ予定の日へ開き直す時
   setupModeTabs();
+  store('sessionStorage', 'last-mode', DAILY ? 'daily' : 'trip');   // 月の画面が「その前に見ていた方」に合わせるため
   if (!DAILY && !(await setupTrip())) return;
 
   map = L.map('map', { zoomControl: false, attributionControl: true });
@@ -2699,7 +3122,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-11-23-stock-toggle';
+const BUILD = '2026-12-03-month-kind';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
@@ -2715,11 +3138,13 @@ main().finally(checkNewBuild);
 let lastBuildCheck = Date.now();
 document.addEventListener('visibilitychange', () => {
   // 開いたままで1時間たち、カレンダーとのつながりが切れていたら、戻ってきた時に見えないつなぎ直しをする(通らなかった時は印が残るので、くり返さない)
-  if (document.visibilityState === 'visible' && DAILY && GOOGLE_CLIENT_ID && gcalWas() && !gcalToken() && !store('sessionStorage', 'gcal-silent-tried')) {
+  if (document.visibilityState === 'visible' && (DAILY || MONTH) && GOOGLE_CLIENT_ID && gcalWas() && !gcalToken() && !store('sessionStorage', 'gcal-silent-tried')) {
     store('sessionStorage', 'gcal-silent-tried', '1');
     gcalConnect(true);
     return;
   }
+  // 月の画面: 戻ってきた時、読んでから10分たっていたら読み直す
+  if (document.visibilityState === 'visible' && MONTH && gcalToken() && Date.now() - mData.at > 600000) monthLoad();
   if (document.visibilityState !== 'visible' || Date.now() - lastBuildCheck < 60000) return;
   lastBuildCheck = Date.now();
   store('sessionStorage', 'build-reload', '');   // 戻ってきた時は、前に読み直した版でももう一度比べる
