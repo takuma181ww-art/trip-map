@@ -9,7 +9,7 @@ import BackgroundTasks
 /// 7日先まで予約し、アプリを開いた時・カレンダーが変わった時・裏の読み直しで作り直す。
 /// (アプリを長く開かずに足した予定は、iOS が裏の読み直しをしてくれるまで知らせに入らないことがある)
 enum Notifier {
-    static let refreshID = "com.takuvlog.traveler.refresh"
+    static let refreshID = "com.takuvlog.Traveler.ios.refresh"
     private static let prefix = "trav-"
 
     static func requestPermission() async {

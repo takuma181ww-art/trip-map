@@ -98,7 +98,7 @@
 - 組み立てと実機に入れる(Mac にケーブルでつないで):
   - `xcodebuild -project ios/Traveler.xcodeproj -scheme Traveler -destination "id=<UDID>" -allowProvisioningUpdates build`
   - `xcrun devicectl device install app --device <UDID> <…/Debug-iphoneos/Traveler.app>`(UDID は `xcrun devicectl list devices`)
-- 署名: 今は無料のチーム(Personal Team `N8M8VS3SWU`)。**7日で切れて開かなくなる**ので、入れ直すか、開発者登録(有料)のチームに変える(`project.pbxproj` の `DEVELOPMENT_TEAM`)。TestFlight・App Store は有料のチームが要る。出す前に Taku に聞く
+- 署名: 有料のチーム `N8M8VS3SWU`(自動署名・開発用の署名は 2027-12 まで)。Bundle ID `com.takuvlog.Traveler.ios`(Hub の `com.takuvlog.TakuHub.ios` とそろえた)。家族の iPhone に入れるなら TestFlight。TestFlight・App Store に出す前に Taku に聞く
 - 読み取りの試し: `ios/Traveler/EventParser.swift` と `Prefs.swift` に試しの main.swift を足して `swiftc` で動かす(Mac でも Foundation Models が動く)
 
 ## 旅行を足す時(Claude へ: この手順で)
