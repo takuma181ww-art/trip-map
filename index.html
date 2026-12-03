@@ -149,6 +149,7 @@
     border: 1.5px solid transparent;
   }
   .card.on { border-color: var(--accent); }
+  .card.kinded { box-shadow: inset 6px 0 0 var(--kind), var(--shadow); padding-left: 20px; }   /* 予定の種類の色(event-kinds.json) */
   /* 中身がカードより長い時は、カードの中で上下に送る(はみ出して下のボタンが枠の外に出ていた 2026-11-19) */
   .card { overflow-y: auto; overscroll-behavior: contain; }
   .card .memo { flex: 0 1 auto; }
@@ -848,14 +849,17 @@ function cardHtml(it, i) {
     // 日本の中は Google マップのナビが使えるので、こちらを目立たせる(位置が分からないカレンダーの予定は住所で開く)
     btns = `<a class="btn-main" href="${googleUrl(it)}" target="_blank" rel="noopener">Googleマップで開く</a>`;
   }
-  return `<article class="card" role="listitem" data-i="${i}">
+  // 予定の種類の色(月の画面と同じ表 event-kinds.json): カードの左のふちと、名前の前の札
+  const kd = evKind(it.name, it.googleQuery || '');
+  const kdTone = kd && mTone(kd.col);
+  return `<article class="card${kd ? ' kinded' : ''}" role="listitem" data-i="${i}"${kd ? ` style="--kind:${kdTone.bg}"` : ''}>
     <div class="card-head">
       <div class="num ${DAILY ? (visitOf(it)?.s || '') : hasPlace ? '' : 'plain'}">${it.no ?? ''}</div>
       <div class="time">${timeLabel(it) ? '' : it.time ? hm(it.time) : DAILY || it.local ? '<span class="was">時間なし</span>' : ''}${wasHtml(i)}</div>
       ${it.gcal ? `<a class="shift-btn" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">カレンダー</a>`
         : DAILY || it.local ? `<button class="shift-btn" type="button" data-del="${i}">消す</button>` : shiftBtn(i, 'ここから再開')}
     </div>
-    <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}</div>
+    <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}</div>
     <div class="memo">${memoHtml(it.memo)}</div>
     ${ttHtml(it, i)}
     ${hasPlace || needsPlace(it) ? '' : '<div class="note">地図の印はありません</div>'}
@@ -2836,7 +2840,21 @@ const M_CACHE = 'month-cache', M_OFF = 'month-off', M_SIZE = 'month-size', M_VIE
 // 予定に付けた Google の色(colorId)を、白い字が読めるように少し濃くしたもの
 const M_EVCOL = { 1: ['#5c6bc0', 'ラベンダー'], 2: ['#1e8e5a', 'セージ'], 3: ['#8e24aa', 'ブドウ'], 4: ['#d8506a', 'フラミンゴ'], 5: ['#f6bf26', 'バナナ'], 6: ['#e64a19', 'ミカン'],
                   7: ['#0277bd', 'ピーコック'], 8: ['#546e7a', 'グラファイト'], 9: ['#3f51b5', 'ブルーベリー'], 10: ['#0b8043', 'バジル'], 11: ['#c62828', 'トマト'] };
-const M_HOLIDAY_CAL = 'ja.japanese#holiday@group.v.calendar.google.com';
+// ---- 予定の種類と色(2026-12-04 Taku「グリーンエキスポは緑・ワタナベ歯科は青・ホンダと車まわりは黄」) ----
+// 対応表は data/event-kinds.json の1か所だけ(種類を足す時もそこ)。題名と場所の言葉で決める。
+// アプリは iPhone のカレンダーから予定を受け取るので、Google で予定1件ずつに塗った色が届かない。言葉で決めれば Safari 版とアプリで同じ色になる
+let EV_KINDS = [];
+const evNorm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+const evKindsReady = fetch('data/event-kinds.json', { cache: 'no-cache' }).then(r => r.json()).then(j => {
+  EV_KINDS = (j.kinds || []).map(k => ({ ...k, w: (k.words || []).map(evNorm).filter(Boolean), n: (k.not || []).map(evNorm).filter(Boolean),
+                                         col: (M_EVCOL[k.colorId] || ['#546e7a'])[0] }));
+}).catch(() => {});
+// 当たった種類(なければ null)。not の言葉(「フィットネス」など)は先に外してから見る
+function evKind(name, place) {
+  const s = evNorm(name) + '|' + evNorm(place);
+  return EV_KINDS.find(k => { const t = k.n.reduce((a, w) => a.split(w).join('#'), s); return k.w.some(w => t.includes(w)); }) || null;
+}
+const M_HOLIDAY_CAL ='ja.japanese#holiday@group.v.calendar.google.com';
 const mPad = n => String(n).padStart(2, '0');
 const mKey = (y, m, d) => `${y}-${mPad(m + 1)}-${mPad(d)}`;
 const mYM = (y, m) => `${y}-${mPad(m + 1)}`;
@@ -2892,14 +2910,18 @@ async function monthRead(y, m) {
     hol[e.start.date] = hol[e.start.date] ? { n: hol[e.start.date].n + '・' + e.summary, red: hol[e.start.date].red || red } : { n: e.summary, red };
   }
   const ev = [];
+  await evKindsReady;
   for (const x of lists) for (const e of x?.ev || []) {
     if (e.status === 'cancelled') continue;
     const c = x.c, name = e.summary || '(名前なし)';
     const calLabel = c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー');
-    const col = M_EVCOL[e.colorId];
+    // 色は 1) 言葉で決まる種類(event-kinds.json) 2) Google で予定に塗った色 3) カレンダーの色 の順
+    const kind = evKind(name, e.location);
+    const col = kind ? [kind.col, kind.name] : M_EVCOL[e.colorId];
     // 色のない予定はカレンダーの色。うすい色のカレンダーは、白い字が読める濃さまで下げる
     const tone = col ? mTone(col[0]) : mTone(c.backgroundColor, Math.min(.85, .42 / mLum(c.backgroundColor)));
-    const o = { t: name, s: mShort(name), k: col ? 'e' + e.colorId : 'k' + c.id, lab: col ? col[1] : calLabel, bg: tone.bg, fg: tone.fg };
+    const o = { t: name, s: mShort(name), k: kind ? 'kind-' + kind.name : col ? 'e' + e.colorId : 'k' + c.id, lab: col ? (kind?.mark || '') + col[1] : calLabel, bg: tone.bg, fg: tone.fg };
+    if (kind?.mark) o.mk = kind.mark;
     if (/^【仮】/.test(name)) o.tent = 1;
     if (e.location) o.p = e.location;
     if (e.start?.date) {
@@ -3023,7 +3045,7 @@ function monthRender() {
   for (let d = 1; d <= days; d++) {
     const k = mKey(mY, mM, d), list = mEvOn(k), hol = mData.hol[k];
     const bands = mBands(k, d), room = bands ? maxN - 1 : maxN;
-    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}" style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${esc(ev.s)}</span>`).join('');
+    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}" style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${ev.mk ? esc(ev.mk) : ''}${esc(ev.s)}</span>`).join('');
     const more = list.length > room ? `<span class="m-more">ほか${list.length - room}件</span>` : '';
     h += `<button type="button" class="m-day ${mCls(k)}${k === today ? ' today' : ''}${k === mSel ? ' sel' : ''}" data-k="${k}" aria-label="${d}日 ${mKind === 'trip' ? '行き先' : '予定'}${list.length}件"><span class="m-dn"><span>${d}</span></span>${hol ? `<span class="m-hn${hol.red ? '' : ' plain'}">${esc(hol.n)}</span>` : ''}${bands}${chips}${more}</button>`;
   }
@@ -3182,7 +3204,8 @@ async function setupTrip() {
 }
 
 async function main() {
-  if (gcalCatchReturn()) return;   // Google のログインから戻ってきた時は、見ていた日を開き直す
+  await evKindsReady;   // 予定の種類と色の表(小さいファイル。読めなくても先へ進む)
+  if (gcalCatchReturn()) return;  // Google のログインから戻ってきた時は、見ていた日を開き直す
   if (Q.get('mode') === 'month') { setupMonth(); return; }   // 月の画面は地図を使わない
   setupAddSheet();
   setupTools();
@@ -3313,7 +3336,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-03-timetable-ai';
+const BUILD = '2026-12-04-event-kinds';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
