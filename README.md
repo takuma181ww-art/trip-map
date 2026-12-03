@@ -89,6 +89,18 @@
 - 置き方: `zsh 中継/置く.sh`(Cloudflare の鍵が期限内・`~/.config/trip-map/keys.env` に `TRIP_ALLOWED_EMAILS=` がいる)。置くと `index.html` の `TT_RELAY` に住所が入る。`TT_RELAY` が空の間は聞かない
 - 確かめ: 上の計算の試し(ページ側)と `node ~/Developer/外出先/_しくみ/_試し/trip_中継.mjs`(中継をにせの Google・Gemini で動かす。外には出ない)
 
+## iPhone / iPad アプリ(`ios/`。2026-12-03〜)
+- 形: SwiftUI の本体(日常・月・予定を入れる・設定・知らせ・Siri)+「旅行」タブは公開ページ `?mode=trip` をアプリの中に出す(あとで少しずつ本物の画面に)
+- 予定: iPhone のカレンダー(EventKit)から読み書き。Google の許可(7日切れ)は使わない。Google カレンダーは iPhone のカレンダーに入っていればそのまま出て、アプリで入れた予定も Google に出る。**説明欄(notes)は一度も読まない**(コードでさわらない)。出すのは名前・時刻・場所(1行目)だけ
+- 知らせ(`Notifier.swift`・サーバーなし): 朝のまとめ(既定 7:30)・前の晩の明日の予定(既定 21:00・明日の予定がない夜は鳴らない)。「その朝に今日の予定を見ていたら出さない」(既定オン)= 朝の時刻より前に日常の画面を開いた日は取り消す。7日先まで予約し、開いた時・カレンダーが変わった時・裏の読み直し(BGAppRefresh・iOS まかせ)で作り直す。アプリを長く開かずに足した予定は、知らせに入らないことがある
+- 声で入れる(`AddEventIntent.swift`・`EventParser.swift`): 「Hey Siri、トラベラーに予定を入れて」→「どんな予定ですか?」→ 話す → アプリが開き大きな字で確かめ → 入れる。日にち・時刻は決まりで読む(明日・あさって・来週の金曜・12月20日・午後3時半から5時 など)。名前と場所は Apple Intelligence があれば端末の中の AI(Foundation Models)、なければ決まり(空白で区切る・「〇〇で」)。入れ先は「旅行・お出かけ・家族」が入ればファミリー、ほかは自分(設定で変えられる)
+- 起動した時の画面: 設定で 旅行 / 日常 / 月
+- 組み立てと実機に入れる(Mac にケーブルでつないで):
+  - `xcodebuild -project ios/Traveler.xcodeproj -scheme Traveler -destination "id=<UDID>" -allowProvisioningUpdates build`
+  - `xcrun devicectl device install app --device <UDID> <…/Debug-iphoneos/Traveler.app>`(UDID は `xcrun devicectl list devices`)
+- 署名: 今は無料のチーム(Personal Team `N8M8VS3SWU`)。**7日で切れて開かなくなる**ので、入れ直すか、開発者登録(有料)のチームに変える(`project.pbxproj` の `DEVELOPMENT_TEAM`)。TestFlight・App Store は有料のチームが要る。出す前に Taku に聞く
+- 読み取りの試し: `ios/Traveler/EventParser.swift` と `Prefs.swift` に試しの main.swift を足して `swiftc` で動かす(Mac でも Foundation Models が動く)
+
 ## 旅行を足す時(Claude へ: この手順で)
 
 1. 作業の前に必ず `git pull`(iPhone の Claude Code から直接コミットされることがある)

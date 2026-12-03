@@ -1,0 +1,130 @@
+import SwiftUI
+import EventKit
+
+/// 画面と知らせに出す予定。説明欄(notes)は持たない
+struct Ev: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let start: Date
+    let end: Date
+    let allDay: Bool
+    let location: String?
+    let calendarTitle: String
+    let color: Color
+
+    init(_ e: EKEvent) {
+        id = (e.eventIdentifier ?? UUID().uuidString) + "@" + String(e.startDate.timeIntervalSince1970)
+        title = (e.title?.isEmpty == false) ? e.title! : "(名前なし)"
+        start = e.startDate
+        end = e.endDate
+        allDay = e.isAllDay
+        // 場所は1行目だけ(住所の続きは出さない)
+        let loc = e.location?.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespaces)
+        location = (loc?.isEmpty == false) ? loc : nil
+        calendarTitle = e.calendar?.title ?? ""
+        if let cg = e.calendar?.cgColor { color = Color(cgColor: cg) } else { color = .accentColor }
+    }
+
+    var timeText: String { allDay ? "終日" : JP.time.string(from: start) }
+
+    /// 知らせ用の1行: 「15:00 歯医者(たまプラーザ)」
+    var line: String {
+        var s = "\(timeText) \(title)"
+        if let l = location { s += "(\(l))" }
+        return s
+    }
+}
+
+@MainActor
+final class CalendarStore: ObservableObject {
+    static let shared = CalendarStore()
+    let ek = EKEventStore()
+    @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
+    @Published private(set) var version = 0   // カレンダーが変わったら増える(画面の読み直し用)
+
+    var authorized: Bool { status == .fullAccess }
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: ek, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.version += 1
+                await Notifier.reschedule()
+            }
+        }
+    }
+
+    func refresh() async {
+        status = EKEventStore.authorizationStatus(for: .event)
+        if status == .notDetermined { await requestAccess() }
+        version += 1
+    }
+
+    func requestAccess() async {
+        _ = try? await ek.requestFullAccessToEvents()
+        status = EKEventStore.authorizationStatus(for: .event)
+        if authorized {
+            ek.reset()
+            await Notifier.requestPermission()
+            await Notifier.reschedule()
+        }
+        version += 1
+    }
+
+    func events(from: Date, to: Date) -> [Ev] {
+        guard authorized else { return [] }
+        return Self.events(ek, from: from, to: to)
+    }
+
+    func events(on day: Date) -> [Ev] {
+        let s = JP.cal.startOfDay(for: day)
+        return events(from: s, to: JP.cal.date(byAdding: .day, value: 1, to: s)!)
+    }
+
+    nonisolated static func events(_ ek: EKEventStore, from: Date, to: Date) -> [Ev] {
+        let p = ek.predicateForEvents(withStart: from, end: to, calendars: nil)
+        return ek.events(matching: p)
+            .filter { $0.status != .canceled }
+            .sorted { ($0.isAllDay ? 0 : 1, $0.startDate) < ($1.isAllDay ? 0 : 1, $1.startDate) }
+            .map(Ev.init)
+    }
+
+    // ---- 書き込み ----
+
+    var writableCalendars: [EKCalendar] {
+        guard authorized else { return [] }
+        return ek.calendars(for: .event)
+            .filter { $0.allowsContentModifications }
+            .sorted { $0.title < $1.title }
+    }
+
+    func calendar(id: String?) -> EKCalendar? {
+        guard let id, !id.isEmpty else { return nil }
+        return ek.calendar(withIdentifier: id)
+    }
+
+    /// ふだんの入れ先(設定 → なければ iPhone の既定)
+    var ownCalendar: EKCalendar? {
+        calendar(id: Prefs.d.string(forKey: Prefs.ownCalendarID)) ?? ek.defaultCalendarForNewEvents
+    }
+
+    /// 旅行・お出かけの入れ先(設定 → なければ名前に「ファミリー」「家族」「Family」が入ったもの)
+    var familyCalendar: EKCalendar? {
+        if let c = calendar(id: Prefs.d.string(forKey: Prefs.familyCalendarID)) { return c }
+        return writableCalendars.first { c in
+            ["ファミリー", "家族", "Family", "family"].contains { c.title.contains($0) }
+        }
+    }
+
+    func add(_ draft: Draft, calendar: EKCalendar) throws {
+        let e = EKEvent(eventStore: ek)
+        e.title = draft.title
+        e.startDate = draft.start
+        e.endDate = draft.end
+        e.isAllDay = draft.allDay
+        e.location = draft.location.isEmpty ? nil : draft.location
+        e.calendar = calendar
+        try ek.save(e, span: .thisEvent, commit: true)
+        version += 1
+    }
+}

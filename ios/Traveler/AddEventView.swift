@@ -1,0 +1,176 @@
+import SwiftUI
+import EventKit
+
+/// 予定を入れる: 話した言葉(Siri・キーボードの音声入力)→ 読み取る → 大きな字で確かめる → 入れる
+struct AddEventView: View {
+    @EnvironmentObject var store: CalendarStore
+    @Environment(\.dismiss) private var dismiss
+    let initialText: String
+
+    @State private var text = ""
+    @State private var draft: Draft?
+    @State private var usedAI = false
+    @State private var reading = false
+    @State private var calendarID = ""
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if !store.authorized {
+                        NeedCalendarView()
+                    } else {
+                        inputSection
+                        if let draft { confirmSection(draft) }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("予定を入れる")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("やめる") { dismiss() }.font(.title3) }
+            }
+            .alert("入れられませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK") { error = nil }
+            } message: { Text(error ?? "") }
+        }
+        .onAppear {
+            text = initialText
+            if initialText.isEmpty { focused = true } else { read() }
+        }
+    }
+
+    private var inputSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("どんな予定ですか?").font(.title2.bold())
+            Text("例: 明日15時 歯医者 たまプラーザ\nキーボードのマイクで話しても入れられます")
+                .font(.body).foregroundStyle(.secondary)
+            TextField("話す・打つ", text: $text, axis: .vertical)
+                .font(.title2)
+                .lineLimit(1...4)
+                .padding(12)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit(read)
+            Button(action: read) {
+                HStack {
+                    if reading { ProgressView() }
+                    Text(reading ? "読み取っています" : "読み取る").font(.title2.bold())
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || reading)
+        }
+    }
+
+    @ViewBuilder
+    private func confirmSection(_ d: Draft) -> some View {
+        let binding = Binding(get: { draft ?? d }, set: { draft = $0 })
+        VStack(alignment: .leading, spacing: 16) {
+            Divider()
+            Text("この内容で入れます").font(.title2.bold())
+
+            // 大きな字の確かめ
+            VStack(alignment: .leading, spacing: 10) {
+                Text(JP.dayTitle(binding.wrappedValue.start)).font(.title.bold())
+                Text(binding.wrappedValue.allDay ? "終日"
+                     : "\(JP.time.string(from: binding.wrappedValue.start)) 〜 \(JP.time.string(from: binding.wrappedValue.end))")
+                    .font(.largeTitle.bold().monospacedDigit())
+                Text(binding.wrappedValue.title).font(.largeTitle.weight(.semibold))
+                if !binding.wrappedValue.location.isEmpty {
+                    Label(binding.wrappedValue.location, systemImage: "mappin.and.ellipse").font(.title2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+
+            Text(usedAI ? "端末の中の AI で読み取りました" : "決まりで読み取りました")
+                .font(.footnote).foregroundStyle(.secondary)
+
+            // 直すところ
+            GroupBox("直す") {
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField("名前", text: binding.title).font(.title3).textFieldStyle(.roundedBorder)
+                    TextField("場所(なくてよい)", text: binding.location).font(.title3).textFieldStyle(.roundedBorder)
+                    Toggle("終日", isOn: binding.allDay).font(.title3)
+                    if binding.wrappedValue.allDay {
+                        DatePicker("日にち", selection: binding.start, displayedComponents: .date).font(.title3)
+                    } else {
+                        DatePicker("始まり", selection: Binding(
+                            get: { binding.wrappedValue.start },
+                            set: { new in
+                                let len = binding.wrappedValue.end.timeIntervalSince(binding.wrappedValue.start)
+                                binding.wrappedValue.start = new
+                                binding.wrappedValue.end = new.addingTimeInterval(max(len, 900))
+                            })).font(.title3)
+                        DatePicker("終わり", selection: binding.end, in: binding.wrappedValue.start...).font(.title3)
+                    }
+                    Picker("入れるカレンダー", selection: $calendarID) {
+                        ForEach(store.writableCalendars, id: \.calendarIdentifier) { c in
+                            Text(c.title).tag(c.calendarIdentifier)
+                        }
+                    }
+                    .font(.title3)
+                }
+            }
+
+            Button {
+                save(binding.wrappedValue)
+            } label: {
+                Text("この内容で入れる").font(.title.bold()).frame(maxWidth: .infinity, minHeight: 56)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private func read() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        focused = false
+        reading = true
+        Task {
+            let (d, ai) = await EventParser.parseSmart(t)
+            var out = d
+            // 終日で日にちしかない時は、その日の 0時〜翌0時
+            if out.allDay {
+                out.start = JP.cal.startOfDay(for: out.start)
+                out.end = JP.cal.date(byAdding: .day, value: 1, to: out.start)!
+            }
+            draft = out
+            usedAI = ai
+            calendarID = pickCalendar(for: t)?.calendarIdentifier ?? store.writableCalendars.first?.calendarIdentifier ?? ""
+            reading = false
+        }
+    }
+
+    /// 旅行・お出かけはファミリー、ほかは自分のカレンダー(2026-12-03 Taku)
+    private func pickCalendar(for text: String) -> EKCalendar? {
+        let family = ["旅行", "お出かけ", "おでかけ", "旅", "家族", "ファミリー"].contains { text.contains($0) }
+        return (family ? store.familyCalendar : nil) ?? store.ownCalendar
+    }
+
+    private func save(_ d: Draft) {
+        guard let cal = store.calendar(id: calendarID) ?? store.ownCalendar else {
+            error = "入れるカレンダーが見つかりません"
+            return
+        }
+        var d = d
+        if d.title.trimmingCharacters(in: .whitespaces).isEmpty { d.title = "予定" }
+        if d.allDay {
+            d.start = JP.cal.startOfDay(for: d.start)
+            d.end = JP.cal.date(byAdding: .day, value: 1, to: d.start)!
+        }
+        do {
+            try store.add(d, calendar: cal)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
