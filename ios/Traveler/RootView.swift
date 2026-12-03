@@ -1,22 +1,32 @@
 import SwiftUI
 
+/// 画面は公開ページ1つ(地図とカード・月)。下の大きなボタンで旅行・日常・月を切りかえる
+/// 予定を入れる(声・文字)と設定はアプリの画面
 struct RootView: View {
     @EnvironmentObject var store: CalendarStore
     @EnvironmentObject var router: Router
+    @StateObject private var host = WebHost.shared
     @State private var showSettings = false
 
     var body: some View {
-        TabView(selection: $router.tab) {
+        VStack(spacing: 0) {
             WebScreen()
-                .tabItem { Label("旅行", systemImage: "airplane") }
-                .tag(Screen.trip)
-            NavigationStack { DailyView(showSettings: $showSettings) }
-                .tabItem { Label("日常", systemImage: "house") }
-                .tag(Screen.daily)
-            NavigationStack { MonthView(showSettings: $showSettings) }
-                .tabItem { Label("月", systemImage: "calendar") }
-                .tag(Screen.month)
+            BottomBar(showSettings: $showSettings)
         }
+        .onAppear { host.show(router.tab) }
+        .onChange(of: router.tab) { _, t in
+            if router.focusTomorrow, t == .daily { return }
+            host.show(t)
+        }
+        .onChange(of: router.focusTomorrow) { _, on in
+            guard on else { return }
+            router.focusTomorrow = false
+            let tomorrow = JP.cal.date(byAdding: .day, value: 1, to: Date())!
+            host.open(.daily, date: Prefs.dayKey(tomorrow))
+        }
+        // 予定を入れた・カレンダーの許可が変わった → ページを読み直す
+        .onChange(of: store.version) { _, _ in if host.web.url != nil { host.reloadPage() } }
+        .onChange(of: router.tab) { _, t in if t == .daily { Notifier.markSeenToday() } }
         .sheet(isPresented: $router.showAdd) {
             AddEventView(initialText: router.addText)
                 .environmentObject(store)
@@ -27,19 +37,39 @@ struct RootView: View {
     }
 }
 
-/// 右上のボタン(予定を入れる・設定)
-struct TopButtons: ToolbarContent {
+/// 下の大きなボタン(老眼でも押しやすく)
+private struct BottomBar: View {
+    @EnvironmentObject var router: Router
     @Binding var showSettings: Bool
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button { showSettings = true } label: { Image(systemName: "gearshape").font(.title2) }
-                .accessibilityLabel("設定")
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tab(.trip, "旅行", "airplane")
+            tab(.daily, "日常", "house.fill")
+            tab(.month, "月", "calendar")
+            button("入れる", "plus.circle.fill") { router.openAdd("") }
+            button("設定", "gearshape") { showSettings = true }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { Router.shared.openAdd("") } label: {
-                Label("予定を入れる", systemImage: "plus.circle.fill").font(.title2).labelStyle(.titleAndIcon)
+        .padding(.top, 6)
+        .background(.bar)
+    }
+
+    private func tab(_ s: Screen, _ label: String, _ icon: String) -> some View {
+        button(label, icon, on: router.tab == s) {
+            if router.tab == s { WebHost.shared.open(s) } else { router.tab = s }
+        }
+    }
+
+    private func button(_ label: String, _ icon: String, on: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.title2)
+                Text(label).font(.callout.bold())
             }
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(on ? Color.accentColor : Color.secondary)
         }
+        .accessibilityLabel(label)
     }
 }
 

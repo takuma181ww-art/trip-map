@@ -1070,7 +1070,7 @@ function restoreAsk(it) {
   else { it.tt = null; it.ttState = a.status === 'unknown' ? 'unknown' : 'limit'; }
 }
 async function askTT() {
-  if (!TT_RELAY || !data || data.date !== todayStr()) return;
+  if (!TT_RELAY || IN_APP || !data || data.date !== todayStr()) return;   // アプリの中は Google の通行証がないので聞かない
   const now = nowMin();
   // これから乗る(30分前まで)、時刻表のない電車・バスの予定を、近い順に2つまで
   const want = items.filter(it => isTransit(it) && !it.tt && ['', undefined, 'busy', 'error'].includes(it.ttState) && toMin(it.time) >= now - 30)
@@ -2184,10 +2184,15 @@ const GOOGLE_CLIENT_ID = '80654326956-8t21h3idvvd1fl14rkahj97hdqemr0t2.apps.goog
 const GCAL_SCOPE = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events';
 const GCAL_TOKEN_KEY = 'gcal-token', GEO_KEY = 'geo-cache', CALPICK_KEY = 'gcal-add-to2';   // 2026-11-22 初期値を「ファミリー」に変えた時に名前を変えた(前に覚えた「個人」を引きつがない)
 let gcalCals = [];   // [{ id, label, primary }]
+// iPhone / iPad のアプリの中(ios/)では Google につながず、予定は iPhone のカレンダーからアプリが渡す(2026-12-03)。
+// アプリは下の gapi と同じ形(Google カレンダーの API)で答える。説明欄は渡ってこない
+const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.trav);
+const appAsk = msg => window.webkit.messageHandlers.trav.postMessage(msg);
 function gcalToken() {
+  if (IN_APP) return 'app';
   try { const t = JSON.parse(localStorage.getItem(GCAL_TOKEN_KEY) || 'null'); return t && t.exp > Date.now() + 60000 ? t.v : null; } catch (e) { return null; }
 }
-const gcalWas = () => !!localStorage.getItem(GCAL_TOKEN_KEY);   // 前につないだことがある(期限切れでも)
+const gcalWas = () => IN_APP || !!localStorage.getItem(GCAL_TOKEN_KEY);   // 前につないだことがある(期限切れでも)
 function loadScript(src) {
   return new Promise((ok, ng) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ng; document.head.appendChild(s); });
 }
@@ -2198,6 +2203,7 @@ const GCAL_BACK = location.origin + location.pathname;   // 戻ってくる所(G
 // 許可や再ログインが要る時はエラーで戻ってくるので、その時だけ帯を出して押してもらう(2026-11-19 Taku「毎回聞かれる」)
 const GCAL_HINT_KEY = 'gcal-hint';   // つないだアカウント(メインのカレンダーの id = メールアドレス)。アカウント選びを省く
 function gcalConnect(silent = false) {
+  if (IN_APP) { if (!silent) appAsk({ path: 'connect' }).then(ok => ok ? location.reload() : toast('iPhone の「設定 → アプリ → トラベラー → カレンダー」をフルアクセスにしてください'), () => {}); return; }
   if (!GOOGLE_CLIENT_ID) { toast('Google カレンダーの設定がまだです(Claude に頼んでください)'); return; }
   const state = (silent ? 's' : 'u') + Math.random().toString(36).slice(2);
   store('sessionStorage', 'gcal-state', state);
@@ -2227,6 +2233,7 @@ function gcalCatchReturn() {
   return true;
 }
 function gcalDisconnect() {
+  if (IN_APP) { toast('iPhone のカレンダーの予定を出しています'); return; }
   if (!confirm('この端末で Google カレンダーとのつながりを切りますか?(カレンダーの予定は消えません)')) return;
   const t = gcalToken();
   try { localStorage.removeItem(GCAL_TOKEN_KEY); localStorage.removeItem(STOCK_KEY); localStorage.removeItem(STOCK_CACHE); } catch (e) {}
@@ -2234,6 +2241,10 @@ function gcalDisconnect() {
   location.reload();
 }
 async function gapi(path, opt = {}) {
+  if (IN_APP) {
+    try { return await appAsk({ path, method: opt.method || 'GET', body: opt.body || '' }); }
+    catch (e) { const m = String(e && e.message || e); throw Object.assign(new Error(m), { auth: /auth/.test(m) }); }
+  }
   const t = gcalToken();
   if (!t) throw Object.assign(new Error('auth'), { auth: true });
   const res = await fetch('https://www.googleapis.com/calendar/v3/' + path, {
@@ -2734,6 +2745,7 @@ async function gcalAdd(date, entry, calId, opt = {}) {
 }
 function gcalBarHtml(state) {
   if (!GOOGLE_CLIENT_ID) return '';
+  if (IN_APP) return state === 'on' ? '📅 iPhone のカレンダーの予定を表示中' : '📅 iPhone のカレンダーを読めるようにする <small>(タップ)</small>';
   if (state === 'on') return `📅 ${gcalCals.map(c => esc(c.label)).join('・')} の予定を表示中 <small>(タップで切る)</small>`;
   if (gcalWas() && store('sessionStorage', 'gcal-err')) return '⚠️ Google の許可が切れて、カレンダーの予定を自動で読めません <small>(タップでつなぎ直す)</small>';
   return gcalWas() ? '📅 カレンダーをもう一度読む <small>(1時間ごとに必要・タップ)</small>' : '📅 Google カレンダーとつなぐ <small>(個人・ファミリーの予定が出ます)</small>';

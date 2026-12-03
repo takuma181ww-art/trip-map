@@ -1,70 +1,132 @@
+import EventKit
 import SwiftUI
 import WebKit
 
-/// 旅行: 今の公開ページ(旅行の画面)をアプリの中に出す。あとで少しずつ本物の画面に作り直す
+/// 公開ページ(地図とカード・月)をアプリの中に出す。旅行・日常・月はページの同じ画面を使う
+/// (2026-12-03 Taku: 日常を押すと地図とカードが出ない・ページの日常に予定が出ない → 1つのページにまとめ、
+///  予定は CalendarBridge で iPhone のカレンダーから渡す)
 /// 地図のリンクなど、ページの外へ行くものは Safari / マップで開く
-struct WebScreen: View {
-    static let home = URL(string: "https://takuma181ww-art.github.io/trip-map/?mode=trip")!
-    var body: some View {
-        WebView(url: Self.home).ignoresSafeArea(edges: .bottom)
+@MainActor
+final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+    static let shared = WebHost()
+    /// 試す時だけ、起動の引数 `-debugBase http://localhost:8799/` で手元のページを開ける(シミュレータ用)
+    static let base = UserDefaults.standard.string(forKey: "debugBase") ?? "https://takuma181ww-art.github.io/trip-map/"
+    let web: WKWebView
+    private let bridge = CalendarBridge()
+
+    override private init() {
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        let uc = WKUserContentController()
+        // ページの上の「旅行・日常・月」はアプリの下のボタンで切りかえるので隠す
+        let css = ".mode-tabs{display:none!important}"
+        uc.addUserScript(WKUserScript(source: """
+            document.documentElement.classList.add('in-app');
+            (function(){ var s=document.createElement('style'); s.textContent='\(css)';
+              (document.head||document.documentElement).appendChild(s); })();
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        cfg.userContentController = uc
+        web = WKWebView(frame: .zero, configuration: cfg)
+        super.init()
+        uc.addScriptMessageHandler(bridge, contentWorld: .page, name: CalendarBridge.name)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        let rc = UIRefreshControl()
+        rc.addTarget(self, action: #selector(reload(_:)), for: .valueChanged)
+        web.scrollView.refreshControl = rc
+        #if targetEnvironment(simulator)
+        // 試し用(シミュレータだけ): 起動の引数 `-debugSeed 1` で、今日の予定を1つ入れる
+        if UserDefaults.standard.bool(forKey: "debugSeed") {
+            let ek = CalendarStore.shared.ek
+            let e = EKEvent(eventStore: ek)
+            e.calendar = ek.defaultCalendarForNewEvents
+            e.title = "試しの予定"; e.location = "東京駅"; e.notes = "説明欄(出てはいけない)"
+            e.startDate = Date().addingTimeInterval(-3600); e.endDate = Date().addingTimeInterval(600)
+            try? ek.save(e, span: .thisEvent, commit: true)
+        }
+        #endif
+    }
+
+    /// 今のページのモード(?mode=)
+    var shownMode: Screen? {
+        guard let u = web.url, let c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
+        return c.queryItems?.first { $0.name == "mode" }.flatMap { Screen(rawValue: $0.value ?? "") }
+    }
+
+    func open(_ s: Screen, date: String? = nil) {
+        var c = URLComponents(string: Self.base)!
+        c.queryItems = [URLQueryItem(name: "mode", value: s.rawValue)] + (date.map { [URLQueryItem(name: "date", value: $0)] } ?? [])
+        web.load(URLRequest(url: c.url!))
+    }
+
+    func show(_ s: Screen) {
+        if shownMode != s || web.url == nil { open(s) }
+    }
+
+    func reloadPage() { web.reload() }
+
+    @objc private func reload(_ rc: UIRefreshControl) {
+        web.reload()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { rc.endRefreshing() }
+    }
+
+    private func isOurs(_ u: URL?) -> Bool {
+        guard let u else { return true }
+        if u.scheme == "about" || u.scheme == "data" || u.scheme == "blob" { return true }
+        return u.host == "takuma181ww-art.github.io" && u.path.hasPrefix("/trip-map")
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        // ページの中の読み込み(地図のタイルなど)はそのまま。押して移るものだけ外へ
+        if action.targetFrame?.isMainFrame != false, !isOurs(action.request.url), let u = action.request.url,
+           action.navigationType == .linkActivated || action.targetFrame == nil {
+            UIApplication.shared.open(u)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    // ページの中で旅行・日常・月を移ったら(月の日付から日常へ など)、下のボタンもそろえる
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let m = shownMode, Router.shared.tab != m { Router.shared.tab = m }
+    }
+
+    // target=_blank
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = action.request.url {
+            if isOurs(u) { webView.load(URLRequest(url: u)) } else { UIApplication.shared.open(u) }
+        }
+        return nil
+    }
+
+    // ページの confirm / alert(つながりを切る確認など)
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "やめる", style: .cancel) { _ in completionHandler(false) })
+        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+        top()?.present(a, animated: true) ?? completionHandler(false)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        let a = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        top()?.present(a, animated: true) ?? completionHandler()
+    }
+
+    private func top() -> UIViewController? {
+        var v = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController
+        while let p = v?.presentedViewController { v = p }
+        return v
     }
 }
 
-private struct WebView: UIViewRepresentable {
-    let url: URL
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        cfg.websiteDataStore = .default()
-        let v = WKWebView(frame: .zero, configuration: cfg)
-        v.navigationDelegate = context.coordinator
-        v.uiDelegate = context.coordinator
-        v.allowsBackForwardNavigationGestures = true
-        let rc = UIRefreshControl()
-        rc.addTarget(context.coordinator, action: #selector(Coordinator.reload(_:)), for: .valueChanged)
-        v.scrollView.refreshControl = rc
-        context.coordinator.web = v
-        v.load(URLRequest(url: url))
-        return v
-    }
-
+struct WebScreen: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView { WebHost.shared.web }
     func updateUIView(_ v: WKWebView, context: Context) {}
-
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        weak var web: WKWebView?
-
-        @objc func reload(_ rc: UIRefreshControl) {
-            web?.reload()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { rc.endRefreshing() }
-        }
-
-        private func isOurs(_ u: URL?) -> Bool {
-            guard let u else { return true }
-            if u.scheme == "about" || u.scheme == "data" || u.scheme == "blob" { return true }
-            return u.host == "takuma181ww-art.github.io" && u.path.hasPrefix("/trip-map")
-        }
-
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            // ページの中の読み込み(地図のタイルなど)はそのまま。押して移るものだけ外へ
-            if action.targetFrame?.isMainFrame != false, !isOurs(action.request.url), let u = action.request.url,
-               action.navigationType == .linkActivated || action.targetFrame == nil {
-                UIApplication.shared.open(u)
-                decisionHandler(.cancel)
-                return
-            }
-            decisionHandler(.allow)
-        }
-
-        // target=_blank
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
-                     for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let u = action.request.url {
-                if isOurs(u) { webView.load(URLRequest(url: u)) } else { UIApplication.shared.open(u) }
-            }
-            return nil
-        }
-    }
 }

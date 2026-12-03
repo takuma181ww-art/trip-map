@@ -1,0 +1,171 @@
+import EventKit
+import WebKit
+
+/// アプリの中のページ(地図とカード・月)へ、iPhone のカレンダーの予定を渡す(2026-12-03 Taku「日常に予定が出ない」)
+/// ページは Google カレンダーの API の形で読み書きするので、同じ形で答える(Google にはつながない)
+/// - 予定の説明欄は渡さない(画面に出さない決まり)。ただし 2020年はじめの「ストックの鍵」の予定だけは渡す(画面には出ない)
+/// - Google だけにある「予定の印」(位置・行けた など)は、この端末に覚える
+/// - 答えるのは自分のページ(takuma181ww-art.github.io/trip-map)だけ
+@MainActor
+final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
+    static let name = "trav"
+    private var store: CalendarStore { .shared }
+    private var ek: EKEventStore { store.ek }
+    private static let ppKey = "eventMarks"   // [eventId: [String: String]]
+
+    func userContentController(_ uc: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard origin.host == "takuma181ww-art.github.io" || origin.host == "localhost" else { replyHandler(nil, "denied"); return }
+        guard let m = message.body as? [String: Any], let path = m["path"] as? String else { replyHandler(nil, "bad"); return }
+        let method = (m["method"] as? String) ?? "GET"
+        let body = (m["body"] as? String).flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+
+        if path == "connect" {
+            Task { await store.requestAccess(); replyHandler(store.authorized, nil) }
+            return
+        }
+        guard store.authorized else { replyHandler(nil, "auth"); return }
+        do { replyHandler(try handle(path: path, method: method, body: body), nil) }
+        catch { replyHandler(nil, "gcal \(error.localizedDescription)") }
+    }
+
+    // MARK: - Google の API の形
+
+    private func handle(path: String, method: String, body: [String: Any]) throws -> Any {
+        let comps = URLComponents(string: "https://x/" + path)
+        let parts = (comps?.percentEncodedPath ?? "").split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
+        let q = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+
+        if parts == ["users", "me", "calendarList"], method == "GET" {
+            return ["items": calendarList()]
+        }
+        guard parts.count >= 3, parts[0] == "calendars", parts[2] == "events" else { throw Err.notFound }
+        let calId = parts[1]
+        if parts.count == 3, method == "GET" { return ["items": events(calId: calId, q: q)] }
+        if parts.count == 3, method == "POST" { return try create(calId: calId, body: body) }
+        if parts.count == 4, method == "PATCH" { return try patch(id: parts[3], body: body) }
+        throw Err.notFound
+    }
+
+    private enum Err: Error { case notFound, readOnly }
+
+    /// 祝日のカレンダーは、ページが見分けられるよう id に「#holiday@」を入れる
+    private func webId(_ c: EKCalendar) -> String {
+        c.type == .subscription && (c.title.contains("祝日") || c.title.lowercased().contains("holiday"))
+            ? "jp#holiday@" + c.calendarIdentifier : c.calendarIdentifier
+    }
+    private func calendar(webId: String) -> EKCalendar? {
+        ek.calendar(withIdentifier: webId.replacingOccurrences(of: "jp#holiday@", with: ""))
+    }
+
+    private func calendarList() -> [[String: Any]] {
+        let own = store.ownCalendar?.calendarIdentifier
+        return ek.calendars(for: .event).map { c in
+            ["id": webId(c), "summary": c.title, "primary": c.calendarIdentifier == own,
+             "accessRole": c.allowsContentModifications ? "writer" : "reader", "hidden": false]
+        }
+    }
+
+    private static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; f.timeZone = .current; return f }()
+    private static let day: DateFormatter = {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current; f.dateFormat = "yyyy-MM-dd"; return f
+    }()
+    private static let stockUntil = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2020, month: 1, day: 3).date!
+
+    /// 繰り返しの予定は同じ id になるので、始まりの時刻をつけて1回ずつ分ける
+    private func eventId(_ e: EKEvent) -> String {
+        e.hasRecurrenceRules ? "\(e.calendarItemIdentifier)~\(Int(e.startDate.timeIntervalSince1970))" : e.calendarItemIdentifier
+    }
+
+    private func events(calId: String, q: [String: String]) -> [[String: Any]] {
+        guard let c = calendar(webId: calId),
+              let from = q["timeMin"].flatMap(Self.parse), let to = q["timeMax"].flatMap(Self.parse), from < to else { return [] }
+        let marks = Self.marks()
+        let pred = ek.predicateForEvents(withStart: from, end: to, calendars: [c])
+        return ek.events(matching: pred).filter { $0.status != .canceled }.sorted { $0.startDate < $1.startDate }.map { e in
+            let id = eventId(e)
+            var o: [String: Any] = ["id": id, "status": "confirmed", "summary": e.title ?? ""]
+            if let l = e.location, !l.isEmpty { o["location"] = l }
+            if e.isAllDay {
+                o["start"] = ["date": Self.day.string(from: e.startDate)]
+                let endDay = JP.cal.date(byAdding: .day, value: 1, to: JP.cal.startOfDay(for: e.endDate))!
+                o["end"] = ["date": Self.day.string(from: endDay)]
+            } else {
+                o["start"] = ["dateTime": Self.iso.string(from: e.startDate)]
+                o["end"] = ["dateTime": Self.iso.string(from: e.endDate)]
+            }
+            // 説明欄は渡さない。ストックの鍵(2020年はじめの印の予定)だけ渡す
+            if e.startDate < Self.stockUntil, let n = e.notes, n.contains("stock-key:") { o["description"] = n }
+            if c.type == .subscription, let n = e.notes { o["description"] = String(n.prefix(40)) }   // 祝日の種類(祭日/行事)
+            if let pp = marks[id] ?? marks[e.calendarItemIdentifier] { o["extendedProperties"] = ["private": pp] }
+            return o
+        }
+    }
+
+    private static func parse(_ s: String) -> Date? {
+        if let d = iso.date(from: s) { return d }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: s)
+    }
+
+    private func find(_ id: String) -> EKEvent? {
+        let base = id.components(separatedBy: "~").first ?? id
+        let at = id.components(separatedBy: "~").dropFirst().first.flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
+        guard let first = ek.calendarItem(withIdentifier: base) as? EKEvent else { return nil }
+        guard let at, first.hasRecurrenceRules else { return first }
+        let p = ek.predicateForEvents(withStart: at.addingTimeInterval(-1), end: at.addingTimeInterval(86400), calendars: [first.calendar])
+        return ek.events(matching: p).first { $0.calendarItemIdentifier == base && abs($0.startDate.timeIntervalSince(at)) < 1 } ?? first
+    }
+
+    private func apply(_ body: [String: Any], to e: EKEvent) {
+        if let s = body["summary"] as? String { e.title = s }
+        if let l = body["location"] as? String { e.location = l.isEmpty ? nil : l }
+        let s = body["start"] as? [String: Any], en = body["end"] as? [String: Any]
+        if let sd = (s?["dateTime"] as? String).flatMap(Self.parse) {
+            e.isAllDay = false; e.startDate = sd
+            e.endDate = (en?["dateTime"] as? String).flatMap(Self.parse) ?? sd.addingTimeInterval(3600)
+        } else if let sd = (s?["date"] as? String).flatMap(Self.day.date(from:)) {
+            e.isAllDay = true; e.startDate = sd
+            let ed = (en?["date"] as? String).flatMap(Self.day.date(from:)) ?? sd.addingTimeInterval(86400)
+            e.endDate = ed.addingTimeInterval(-1)
+        }
+        // 説明欄には書かない(画面に出さない決まりなので、読み書きもしない)
+    }
+
+    private func create(calId: String, body: [String: Any]) throws -> Any {
+        // ストックの印(2020年の予定)は作らない
+        if let d = (body["start"] as? [String: Any])?["date"] as? String, d < "2021" { return [:] }
+        guard let c = calendar(webId: calId), c.allowsContentModifications else { throw Err.readOnly }
+        let e = EKEvent(eventStore: ek)
+        e.calendar = c
+        apply(body, to: e)
+        try ek.save(e, span: .thisEvent, commit: true)
+        let id = eventId(e)
+        if let pp = (body["extendedProperties"] as? [String: Any])?["private"] as? [String: Any] { Self.saveMarks(id, pp) }
+        return ["id": id]
+    }
+
+    private func patch(id: String, body: [String: Any]) throws -> Any {
+        if let pp = (body["extendedProperties"] as? [String: Any])?["private"] as? [String: Any] { Self.saveMarks(id, pp) }
+        var rest = body; rest["extendedProperties"] = nil; rest["description"] = nil
+        guard !rest.isEmpty else { return ["id": id] }
+        guard let e = find(id) else { throw Err.notFound }
+        guard e.calendar.allowsContentModifications else { throw Err.readOnly }
+        apply(rest, to: e)
+        try ek.save(e, span: .thisEvent, commit: true)
+        return ["id": id]
+    }
+
+    // MARK: - 予定の印(この端末だけ)
+
+    private static func marks() -> [String: [String: String]] {
+        (UserDefaults.standard.dictionary(forKey: ppKey) as? [String: [String: String]]) ?? [:]
+    }
+    private static func saveMarks(_ id: String, _ pp: [String: Any]) {
+        var all = marks()
+        all[id] = pp.reduce(into: [String: String]()) { r, kv in r[kv.key] = "\(kv.value)" }
+        UserDefaults.standard.set(all, forKey: ppKey)
+    }
+}
