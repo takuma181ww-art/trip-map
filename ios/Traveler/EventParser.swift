@@ -80,7 +80,9 @@ enum EventParser {
                let u = Unicode.Scalar(v - 0xFF10 + 0x30) { return Character(u) }
             return c
         })
-        for p in ["トラベラーに予定を入れて", "トラベラーで予定を入れて", "トラベラーに予定を追加", "予定を入れて", "予定を追加"] {
+        // 入れ先の言い方は名前に残さない(入れ先は AddEventView が元の文で決める)
+        for p in ["トラベラーに予定を入れて", "トラベラーで予定を入れて", "トラベラーに予定を追加", "予定を入れて", "予定を追加",
+                  "ファミリーカレンダーに", "ファミリー カレンダーに", "家族のカレンダーに", "ファミリーに"] {
             s = s.replacingOccurrences(of: p, with: " ")
         }
         s = s
