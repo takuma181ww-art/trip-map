@@ -1,0 +1,13 @@
+name = "trip-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+GEMINI_MODEL = "gemini-flash-lite-latest"
+DAILY_LIMIT = "30"      # 1日に Gemini に聞く上限(FLOWER と同じ鍵=同じ無料枠を分け合うので少なめ)
+GOOGLE_CLIENT_ID = "80654326956-8t21h3idvvd1fl14rkahj97hdqemr0t2.apps.googleusercontent.com"   # 公開してよい値(index.html と同じ)
+ALLOW_ORIGIN = "https://takuma181ww-art.github.io"
+
+[[kv_namespaces]]
+binding = "COUNTS"
+id = "0"   # 置く.sh が書きかえる

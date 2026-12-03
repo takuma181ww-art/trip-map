@@ -230,7 +230,9 @@
   .tt-all table { border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .tt-all th { text-align: right; padding: 1px 8px 1px 0; color: var(--sub); font-weight: 700; vertical-align: top; }
   .tt-all td { padding: 1px 0; word-spacing: 4px; }
-  .tt-src { color: var(--sub); margin-top: 4px; }
+  .tt-src { color: var(--sub); margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+  .tt-src a { color: var(--accent); }
+  .tt-note.ai { color: var(--text); }
   /* ここへ行く(徒歩・電車・タクシーの目安と、NAVER の経路を開くボタン) */
   .go { margin-top: 6px; }
   .go-label { font-size: 12px; color: var(--sub); margin-bottom: 3px; }
@@ -1041,12 +1043,66 @@ const stripTT = text => String(text || '').replace(/【時刻表】[\s\S]*?(【\
 // カレンダー以外の予定(旅行の JSON・日常で足した予定)も、メモか timetable に書いてあれば読む
 function prepTT(list) {
   (list || []).forEach(it => {
-    if (it.tt !== undefined) return;
-    const src = it.timetable || (String(it.memo || '').includes('【時刻表】') ? it.memo : '');
-    it.tt = src ? parseTT(src) : null;
-    if (it.tt && !it.timetable) it.memo = stripTT(it.memo).trim();
+    if (it.tt === undefined) {
+      const src = it.timetable || (String(it.memo || '').includes('【時刻表】') ? it.memo : '');
+      it.tt = src ? parseTT(src) : null;
+      if (it.tt && !it.timetable) it.memo = stripTT(it.memo).trim();
+    }
+    if (!it.tt) restoreAsk(it);   // 今日すでに Gemini に聞いた答えがあれば、聞かずにそれを使う
   });
 }
+
+// ---- 時刻表がない電車・バスは、Gemini(Google 検索つき)に聞いて補う(2026-12-03 Taku) ----
+// 聞くのは「今ここ」を押した時だけ(1分ごとの書き直しでは聞かない)。同じ予定は1日1回まで(端末に覚える・中継も覚える)。
+// 鍵はページに入れない: 中継(中継/worker.js・Cloudflare)が鍵を持ち、Google カレンダーにつないだ時の通行証で家族かを確かめる。
+// 無料枠だけ。枠をこえたら「今日は調べられませんでした」。AI の読み違いに備えて、出典のページ名とリンクを必ず出す。
+const TT_RELAY = '';   // 中継の住所(中継/置く.sh が書きこむ。空の間は聞かない)
+const askKey = it => 'tt-ask:' + data.date + '|' + (it.t0 || it.time) + '|' + it.name;
+// 電車・バスの予定か(お店などに聞かないよう、名前で見る。「駅前のカフェ」は入れない。旅行の移動カードは乗り物の見分けを使う)
+const isTransit = it => !!it.time && (it.type === 'move' ? ['subway', 'bus', 'airport_bus'].includes(moveKind(it))
+  : /電車|バス|地下鉄|新幹線|鉄道|メトロ|ゆき|乗り場|乗り換え|乗換/.test(it.name || ''));
+function restoreAsk(it) {
+  if (!isTransit(it)) return;
+  let a = null;
+  try { a = JSON.parse(localStorage.getItem(askKey(it)) || 'null'); } catch (e) {}
+  if (!a) return;
+  if (a.status === 'ok' && (it.tt = parseTT(a.text))) { it.ttAI = { sources: a.sources || [], model: a.model || '' }; it.ttState = ''; }
+  else { it.tt = null; it.ttState = a.status === 'unknown' ? 'unknown' : 'limit'; }
+}
+async function askTT() {
+  if (!TT_RELAY || !data || data.date !== todayStr()) return;
+  const now = nowMin();
+  // これから乗る(30分前まで)、時刻表のない電車・バスの予定を、近い順に2つまで
+  const want = items.filter(it => isTransit(it) && !it.tt && ['', undefined, 'busy', 'error'].includes(it.ttState) && toMin(it.time) >= now - 30)
+    .filter(it => { try { return !localStorage.getItem(askKey(it)); } catch (e) { return true; } }).slice(0, 2);
+  if (!want.length) return;
+  const token = gcalToken();
+  if (!token) { toast('電車・バスの時刻表を調べるには、Google カレンダーにつないでください'); return; }
+  want.forEach(it => { it.ttState = 'asking'; });
+  renderTT();
+  for (const it of want) {
+    let a;
+    try {
+      const r = await fetch(TT_RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ date: data.date, time: it.t0 || it.time, name: it.name, place: it.googleQuery || it.addr || '',
+          stations: (it.stations || []).map(s => s.name).join('、') }) });
+      a = await r.json();
+    } catch (e) { a = { status: 'error' }; }
+    if (['ok', 'limit', 'unknown'].includes(a.status)) {   // この3つは「今日はもう聞かない」(busy・error は次に押した時にまた聞く)
+      try { localStorage.setItem(askKey(it), JSON.stringify({ status: a.status, text: a.text || '', sources: a.sources || [], model: a.model || '' })); } catch (e) {}
+      restoreAsk(it);
+      if (a.status === 'ok' && !it.tt) it.ttState = 'unknown';
+    } else it.ttState = a.status === 'busy' ? 'busy' : 'error';
+    renderTT();
+  }
+}
+const TT_STATE = {
+  asking: '🚏 時刻表を調べています…(Gemini・Google 検索)',
+  limit: '🚏 今日は調べられませんでした(無料の回数を使い切りました)',
+  unknown: '🚏 時刻表が見つかりませんでした',
+  busy: '🚏 混んでいて調べられませんでした。少ししてから「今ここ」をもう一度',
+  error: '🚏 調べられませんでした(電波など)。もう一度「今ここ」を押すと調べ直します',
+};
 const ttKey = () => 'tt-delay:' + (data && data.date);
 function loadTTDelay() { try { return JSON.parse(localStorage.getItem(ttKey()) || 'null'); } catch (e) { return null; } }
 // 「今ここ」で i 番目の予定にいると分かった時: 予定より早い・遅いを覚える(その予定より後ろの時刻表に使う)
@@ -1065,11 +1121,13 @@ function ttBase(it) {
   return { b, why };
 }
 const TT_DOW = '日月火水木金土';
+// 時刻表のある予定と、時刻のある電車・バスの予定(あとで Gemini の答えが入る)に枠を置く。中身は renderTT が書く
 function ttHtml(it, i) {
-  if (!it.tt || !it.time) return '';
-  return `<div class="tt" data-tt="${i}"></div>`;
+  if (!it.time || !(it.tt || isTransit(it))) return '';
+  return `<div class="tt" data-tt="${i}" hidden></div>`;
 }
 function ttInner(it) {
+  if (!it.tt) return it.ttState && TT_STATE[it.ttState] ? `<div class="tt-label">${TT_STATE[it.ttState]}</div>` : '';
   const tt = it.tt, { b, why } = ttBase(it);
   const next = tt.deps.filter(t => t >= b).slice(0, 3);
   const info = Object.fromEntries(tt.info);
@@ -1081,10 +1139,14 @@ function ttInner(it) {
   const nx = next.length ? next.map((t, k) => `<span class="tt-dep${k ? '' : ' first'}">${toHM(t)}${data.date === todayStr() ? `<small>${t - nowMin() >= 0 ? 'あと' + (t - nowMin()) + '分' : ''}</small>` : ''}</span>`).join('')
     : `<span class="tt-none">${toHM(b)} より後の便はありません(最終 ${toHM(tt.deps[tt.deps.length - 1])})</span>`;
   const rows = tt.rows.map(r => `<tr><th>${String(r.h).padStart(2, '0')}</th><td>${r.mins.map(n => String(n).padStart(2, '0')).join(' ')}</td></tr>`).join('');
+  // Gemini が調べた表は、そうと分かるようにし、読んだページ(題とリンク)をいつも見える所に出す
+  const ai = it.ttAI ? `<div class="tt-note ai">🤖 Gemini が Google 検索で調べた表です。乗る前に出典で確かめてください</div>
+    <div class="tt-src">出典: ${it.ttAI.sources.map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || 'ページ')}</a>`).join(' ・ ')}</div>` : '';
   return `<div class="tt-label">🚏 次の便<small>${toHM(b)} から・${why}</small></div>
     ${head ? `<div class="tt-where">${head}</div>` : ''}
     <div class="tt-deps">${nx}</div>
     ${tt.notes.map(n => `<div class="tt-note">${esc(n)}</div>`).join('')}
+    ${ai}
     ${off ? `<div class="tt-note warn">⚠️ ${off}</div>` : ''}
     <details class="tt-all"><summary>1日の時刻表</summary><table>${rows}</table>
       <div class="tt-src">${[info['曜日'], info['出典'], info['調べた日'] ? info['調べた日'] + ' に調べた' : ''].filter(Boolean).map(esc).join(' ・ ')}</div></details>`;
@@ -1093,10 +1155,11 @@ function ttInner(it) {
 function renderTT() {
   document.querySelectorAll('[data-tt]').forEach(box => {
     const it = items[+box.dataset.tt];
-    if (!it || !it.tt) return;
+    if (!it) return;
     const open = box.querySelector('details')?.open;
     box.innerHTML = ttInner(it);
-    if (open) box.querySelector('details').open = true;
+    box.hidden = !box.innerHTML;
+    if (open && box.querySelector('details')) box.querySelector('details').open = true;
   });
 }
 setInterval(() => { if (!document.hidden) renderTT(); }, 60000);
@@ -3197,6 +3260,7 @@ async function main() {
   if (DAILY) { setupStock(); loadStock(); }
   $('#nowBtn').addEventListener('click', () => {
     if (DAILY && data.date !== todayStr()) { location.href = dailyHref(todayStr()); return; }
+    askTT();   // 時刻表のない電車・バスは、押した時だけ Gemini に聞く(1日1回まで)
     if (DAILY && !items.some(it => it.time)) {
       if (me) { map.flyTo(me, Math.max(map.getZoom(), 15), { duration: .8 }); if (!atPlan() && openHere) openHere(); } else { startWatch(); toast('現在地を探しています…'); }
       return;
@@ -3237,7 +3301,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-03-timetable';
+const BUILD = '2026-12-03-timetable-ai';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
