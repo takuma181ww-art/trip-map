@@ -213,6 +213,24 @@
     background: var(--chip); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.3;
   }
   #shiftBar b { color: var(--accent); }
+  /* 時刻表の「次の便」(説明欄の【時刻表】から。2026-12-03) */
+  .tt { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--chip); font-size: 13px; line-height: 1.4; }
+  .tt-label { font-weight: 700; }
+  .tt-label small { margin-left: 6px; font-weight: 600; color: var(--sub); font-size: 12px; }
+  .tt-where { color: var(--sub); font-size: 12px; margin-top: 2px; }
+  .tt-deps { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+  .tt-dep { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .tt-dep.first { border-color: var(--accent); color: var(--accent); }
+  .tt-dep small { display: block; font-size: 11px; font-weight: 600; color: var(--sub); }
+  .tt-none { color: var(--sub); }
+  .tt-note { font-size: 12px; color: var(--sub); margin-top: 3px; }
+  .tt-note.warn { color: #d9480f; }
+  .tt-all { margin-top: 4px; font-size: 12px; }
+  .tt-all summary { color: var(--sub); cursor: pointer; }
+  .tt-all table { border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tt-all th { text-align: right; padding: 1px 8px 1px 0; color: var(--sub); font-weight: 700; vertical-align: top; }
+  .tt-all td { padding: 1px 0; word-spacing: 4px; }
+  .tt-src { color: var(--sub); margin-top: 4px; }
   /* ここへ行く(徒歩・電車・タクシーの目安と、NAVER の経路を開くボタン) */
   .go { margin-top: 6px; }
   .go-label { font-size: 12px; color: var(--sub); margin-bottom: 3px; }
@@ -814,6 +832,7 @@ function cardHtml(it, i) {
       <div class="time">${hm(it.time)} → ${hm(it.end)}${wasHtml(i)}</div>
       ${shiftBtn(i, 'ここから再開')}
       ${it.memo ? `<div class="memo move-memo">${memoHtml(it.memo)}</div>` : ''}
+      ${ttHtml(it, i)}
       ${it.stations ? `<div class="btns">${it.stations.map((st, j) =>
         `<a class="btn-naver" href="#" data-station="${i},${j}">${esc(st.name)}${st.role ? `<small>${esc(st.role)}</small>` : ''}</a>`).join('')}</div>` : ''}
     </article>`;
@@ -836,6 +855,7 @@ function cardHtml(it, i) {
     </div>
     <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}</div>
     <div class="memo">${memoHtml(it.memo)}</div>
+    ${ttHtml(it, i)}
     ${hasPlace || needsPlace(it) ? '' : '<div class="note">地図の印はありません</div>'}
     ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
     ${it.arrive ? `<div class="note">${esc(hm(it.arrive))} までに着く</div>` : ''}
@@ -993,7 +1013,94 @@ function shiftFrom(i) {
   saveOffsets(); applyOffsets(); renderCards();
   active = -1; setActive(i, { scroll: true, fly: false });
   toast(d === 0 ? '予定どおりです' : `ここから後ろを ${d > 0 ? '+' : ''}${d}分 ずらしました`);
+  renderTT();
 }
+
+// ---- 時刻表(予定の説明欄の【時刻表】〜【/時刻表】。2026-12-03 Taku「今ここを押したら、その時間の時刻表を出し直してほしい」) ----
+// 毎晩のルーティンが、明日の電車・バスの予定の説明欄に乗り場の1日分を書く。通信なしで、その表から「次の便」を2〜3本出す。
+// 基準は予定の時刻(「ここから再開」でずらしていればずらした後)。「今ここ」を押すと、その時のずれ(早い・遅い)をこの先の予定に足す。
+// 当日は、もう出た便は出さない(基準が今より前なら今から)。
+const TT_RE = /【時刻表】([\s\S]*?)【\/時刻表】/;
+function parseTT(text) {
+  const m = TT_RE.exec(String(text || ''));
+  if (!m) return null;
+  const tt = { info: [], notes: [], deps: [], rows: [] };
+  m[1].split('\n').map(s => s.normalize('NFKC').trim()).filter(Boolean).forEach(line => {
+    const r = /^(\d{1,2})\s*:\s*((?:\d{1,2}\s*)+)$/.exec(line);
+    if (r) {
+      const h = +r[1], mins = r[2].trim().split(/\s+/).map(Number).filter(n => n < 60);
+      tt.rows.push({ h, mins });
+      mins.forEach(n => tt.deps.push(h * 60 + n));
+    } else if (line.startsWith('※')) tt.notes.push(line);
+    else { const k = /^([^:]{1,8}):\s*(.*)$/.exec(line); if (k) tt.info.push([k[1].trim(), k[2].trim()]); else tt.notes.push(line); }
+  });
+  tt.deps.sort((a, b) => a - b);
+  return tt.deps.length ? tt : null;
+}
+const stripTT = text => String(text || '').replace(/【時刻表】[\s\S]*?(【\/時刻表】|$)/g, '');
+// カレンダー以外の予定(旅行の JSON・日常で足した予定)も、メモか timetable に書いてあれば読む
+function prepTT(list) {
+  (list || []).forEach(it => {
+    if (it.tt !== undefined) return;
+    const src = it.timetable || (String(it.memo || '').includes('【時刻表】') ? it.memo : '');
+    it.tt = src ? parseTT(src) : null;
+    if (it.tt && !it.timetable) it.memo = stripTT(it.memo).trim();
+  });
+}
+const ttKey = () => 'tt-delay:' + (data && data.date);
+function loadTTDelay() { try { return JSON.parse(localStorage.getItem(ttKey()) || 'null'); } catch (e) { return null; } }
+// 「今ここ」で i 番目の予定にいると分かった時: 予定より早い・遅いを覚える(その予定より後ろの時刻表に使う)
+function setTTDelay(i) {
+  const it = items[i];
+  if (!it || !it.time || data.date !== todayStr()) return;
+  const now = nowMin(), s = toMin(it.time), e = it.end ? toMin(it.end) : s;
+  const d = now < s ? now - s : now > e ? now - e : 0;   // 予定の間にいれば、予定どおり
+  try { localStorage.setItem(ttKey(), JSON.stringify({ from: s, d })); } catch (err) {}
+}
+function ttBase(it) {
+  let b = toMin(it.time), why = '予定の時刻';
+  const dl = loadTTDelay();
+  if (dl && dl.d && b >= dl.from) { b += dl.d; why = `今ここ(${dl.d > 0 ? '+' : ''}${dl.d}分)`; }
+  if (data.date === todayStr() && nowMin() > b) { b = nowMin(); why = '今の時刻'; }
+  return { b, why };
+}
+const TT_DOW = '日月火水木金土';
+function ttHtml(it, i) {
+  if (!it.tt || !it.time) return '';
+  return `<div class="tt" data-tt="${i}"></div>`;
+}
+function ttInner(it) {
+  const tt = it.tt, { b, why } = ttBase(it);
+  const next = tt.deps.filter(t => t >= b).slice(0, 3);
+  const info = Object.fromEntries(tt.info);
+  const head = [info['乗り場'], info['路線']].filter(Boolean).map(esc).join(' ・ ');
+  // 曜日ちがいの注意(平日の表を土日に見ている など)
+  const dow = TT_DOW[new Date(data.date + 'T00:00:00Z').getUTCDay()], kind = info['曜日'] || '';
+  const off = /平日/.test(kind) && /[土日]/.test(dow) ? `この表は平日用です(今日は${dow}曜日)`
+    : /土|休|祝/.test(kind) && !/平日/.test(kind) && !/[土日]/.test(dow) ? `この表は${esc(kind)}用です(今日は${dow}曜日)` : '';
+  const nx = next.length ? next.map((t, k) => `<span class="tt-dep${k ? '' : ' first'}">${toHM(t)}${data.date === todayStr() ? `<small>${t - nowMin() >= 0 ? 'あと' + (t - nowMin()) + '分' : ''}</small>` : ''}</span>`).join('')
+    : `<span class="tt-none">${toHM(b)} より後の便はありません(最終 ${toHM(tt.deps[tt.deps.length - 1])})</span>`;
+  const rows = tt.rows.map(r => `<tr><th>${String(r.h).padStart(2, '0')}</th><td>${r.mins.map(n => String(n).padStart(2, '0')).join(' ')}</td></tr>`).join('');
+  return `<div class="tt-label">🚏 次の便<small>${toHM(b)} から・${why}</small></div>
+    ${head ? `<div class="tt-where">${head}</div>` : ''}
+    <div class="tt-deps">${nx}</div>
+    ${tt.notes.map(n => `<div class="tt-note">${esc(n)}</div>`).join('')}
+    ${off ? `<div class="tt-note warn">⚠️ ${off}</div>` : ''}
+    <details class="tt-all"><summary>1日の時刻表</summary><table>${rows}</table>
+      <div class="tt-src">${[info['曜日'], info['出典'], info['調べた日'] ? info['調べた日'] + ' に調べた' : ''].filter(Boolean).map(esc).join(' ・ ')}</div></details>`;
+}
+// 次の便を書き直す(カードを作った時・今ここ・ここから再開・1分ごと)。開いていた「1日の時刻表」は開いたまま
+function renderTT() {
+  document.querySelectorAll('[data-tt]').forEach(box => {
+    const it = items[+box.dataset.tt];
+    if (!it || !it.tt) return;
+    const open = box.querySelector('details')?.open;
+    box.innerHTML = ttInner(it);
+    if (open) box.querySelector('details').open = true;
+  });
+}
+setInterval(() => { if (!document.hidden) renderTT(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) renderTT(); });
 
 // ---- 自分の位置(GPS) ----
 function startWatch() {
@@ -1090,6 +1197,7 @@ function renderCards() {
     const [i, mode] = a.dataset.route.split(':'); openRoute(+i, mode, e);
   }));
   updateGoTimes();
+  renderTT();
   if (DAILY) fillAskPlaces();   // 行き先のない予定の候補を探す
   document.querySelectorAll('[data-visit]').forEach(b => b.addEventListener('click', () => {
     const [i, s] = b.dataset.visit.split(':'); setVisit(+i, s);
@@ -2114,7 +2222,8 @@ async function gcalDay(date) {
     if (e.start?.date && !(e.start.date <= date && date < (e.end?.date || addDays(e.start.date, 1)))) continue;
     const it = { id: 'g:' + e.id, gcal: true, cal: c.label, calId: c.id, link: e.htmlLink, name: e.summary || '(名前なし)',
                  time: e.start?.dateTime ? jstHM(e.start.dateTime) : '', end: e.end?.dateTime ? jstHM(e.end.dateTime) : undefined,
-                 memo: stripHtml(e.description).replace('(トラベラーで足した予定)', '').split('\n').map(s => s.replace(/^[・\-\s]+/, '').trim()).filter(s => s && !s.includes(VISIT_MARK)).join('。'),
+                 tt: parseTT(stripHtml(e.description)),
+                 memo: stripTT(stripHtml(e.description)).replace('(トラベラーで足した予定)', '').split('\n').map(s => s.replace(/^[・\-\s]+/, '').trim()).filter(s => s && !s.includes(VISIT_MARK)).join('。'),
                  lat: null, lng: null, country: 'jp' };
     const pp = e.extendedProperties?.private || {};
     if (pp.arrive) it.arrive = pp.arrive;
@@ -2396,6 +2505,7 @@ async function reloadDayItems() {
   let list = dailyItems(data.date);
   if (gcalToken()) { try { list = [...list, ...await gcalDay(data.date)]; } catch (e) {} }
   items = sortDay(list); data.items = items; allDays = [{ id: data.date, data }];
+  prepTT(items);
   plCands = {}; plSel = null;
 }
 // 大きな画面から1件足す(探した結果・長押しのピン)。時間と入れる所は上の欄のもの
@@ -2638,6 +2748,7 @@ async function setupDaily() {
   data = { title: '日常', date, weekday: weekdayOf(date), items };
   allDays = [{ id: date, data }];
   items.forEach(it => { it.t0 = it.time; it.e0 = it.end; });
+  prepTT(items);
   setupDailyAdd();
   $('#nowBtn').textContent = date === t ? '今ここ' : '今日へ';
   return true;
@@ -2983,6 +3094,7 @@ async function setupTrip() {
   }
   items = data.items = mergeExtra(data.items || []);
   items.forEach(it => { it.t0 = it.time; it.e0 = it.end; });
+  prepTT(items);
   if (isTripDay()) { loadOffsets(); applyOffsets(); }
   setupDailyAdd();   // 旅行の日にも、行きたい場所の入力枠を出す(2026-11-19 Taku)
   // ホーム画面に追加する時の名前になるので、短く「トラベラー」のまま(旅行の名前は左上に出る)
@@ -3095,6 +3207,9 @@ async function main() {
     const h = hereIndex();
     // 日常で、予定の場所にいない(100m より遠い)時は、今いるお店を記録するシートも出す
     if (DAILY && me && !atPlan() && openHere) openHere();
+    // 時刻表は、予定の場所にいると分かった時だけ、その時の早い・遅いをこの先に足す(場所が分からない時は「今の時刻から」で出す)
+    if (h >= 0) setTTDelay(h);
+    renderTT();
     if (h >= 0) { setActive(h, { scroll: true, fly: false }); showMeAndCard(h, `現在地のそばの「${items[h].name}」を表示しました`); return; }
     setActive(n.idx, { scroll: true, fly: !me });
     startWatch();
@@ -3122,7 +3237,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-03-month-kind';
+const BUILD = '2026-12-03-timetable';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
