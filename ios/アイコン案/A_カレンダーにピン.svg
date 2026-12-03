@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#1d1d1f"/>
+  <!-- 飛行機の点線 -->
+  <path d="M790 250 Q860 300 820 380" fill="none" stroke="#F2B91B" stroke-width="20" stroke-linecap="round" stroke-dasharray="4 44"/>
+  <!-- カレンダー -->
+  <rect x="232" y="262" width="560" height="560" rx="72" fill="#ffffff"/>
+  <path d="M232 334 a72 72 0 0 1 72 -72 h416 a72 72 0 0 1 72 72 v86 h-560 z" fill="#F2B91B"/>
+  <rect x="360" y="216" width="40" height="110" rx="20" fill="#1d1d1f"/>
+  <rect x="624" y="216" width="40" height="110" rx="20" fill="#1d1d1f"/>
+  <!-- 日付の点 -->
+  <g fill="#d6d6d6">
+    <circle cx="322" cy="490" r="20"/><circle cx="412" cy="490" r="20"/><circle cx="702" cy="490" r="20"/>
+    <circle cx="322" cy="580" r="20"/><circle cx="702" cy="580" r="20"/>
+    <circle cx="322" cy="670" r="20"/><circle cx="412" cy="670" r="20"/><circle cx="612" cy="670" r="20"/><circle cx="702" cy="670" r="20"/>
+    <circle cx="322" cy="760" r="20"/><circle cx="412" cy="760" r="20"/><circle cx="502" cy="760" r="20"/>
+  </g>
+  <!-- ピン -->
+  <path d="M512 770 C512 770 400 640 400 560 A112 112 0 1 1 624 560 C624 640 512 770 512 770 Z" fill="#1d1d1f"/>
+  <circle cx="512" cy="558" r="44" fill="#F2B91B"/>
+  <!-- 飛行機 -->
+  <g transform="translate(700 200) rotate(-30) scale(1.4)">
+    <path d="M60 0 c8 0 14 4 14 8 s-6 8 -14 8 h-22 l-26 34 h-14 l14 -34 h-26 l-10 12 h-10 l6 -20 -6 -20 h10 l10 12 h26 l-14 -34 h14 l26 34 z" fill="#ffffff" transform="translate(-10 -8)"/>
+  </g>
+</svg>
