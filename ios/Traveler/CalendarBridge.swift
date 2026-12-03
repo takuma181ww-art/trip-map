@@ -63,8 +63,16 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         let own = store.ownCalendar?.calendarIdentifier
         return ek.calendars(for: .event).map { c in
             ["id": webId(c), "summary": c.title, "primary": c.calendarIdentifier == own,
+             "backgroundColor": Self.hex(c.cgColor),   // 月の色分け(カレンダーごとの色)
              "accessRole": c.allowsContentModifications ? "writer" : "reader", "hidden": false]
         }
+    }
+
+    /// カレンダーの色を「#rrggbb」に
+    private static func hex(_ c: CGColor?) -> String {
+        guard let c, let s = CGColorSpace(name: CGColorSpace.sRGB),
+              let k = c.converted(to: s, intent: .defaultIntent, options: nil)?.components, k.count >= 3 else { return "#546e7a" }
+        return "#" + k.prefix(3).map { String(format: "%02x", Int((max(0, min(1, $0)) * 255).rounded())) }.joined()
     }
 
     private static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; f.timeZone = .current; return f }()
