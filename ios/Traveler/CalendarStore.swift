@@ -116,6 +116,13 @@ final class CalendarStore: ObservableObject {
         }
     }
 
+    /// アプリから入れる予定には、2時間前の知らせを付ける(2026-12-04 Taku。終日の予定には付けない)
+    static let alarmBefore: TimeInterval = 2 * 3600
+    static func addDefaultAlarm(_ e: EKEvent) {
+        guard !e.isAllDay else { return }
+        e.alarms = [EKAlarm(relativeOffset: -alarmBefore)]
+    }
+
     func add(_ draft: Draft, calendar: EKCalendar) throws {
         let e = EKEvent(eventStore: ek)
         e.title = draft.title
@@ -124,6 +131,7 @@ final class CalendarStore: ObservableObject {
         e.isAllDay = draft.allDay
         e.location = draft.location.isEmpty ? nil : draft.location
         e.calendar = calendar
+        Self.addDefaultAlarm(e)
         try ek.save(e, span: .thisEvent, commit: true)
         version += 1
     }

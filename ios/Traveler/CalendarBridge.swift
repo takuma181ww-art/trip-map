@@ -149,6 +149,7 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         let e = EKEvent(eventStore: ek)
         e.calendar = c
         apply(body, to: e)
+        CalendarStore.addDefaultAlarm(e)
         try ek.save(e, span: .thisEvent, commit: true)
         let id = eventId(e)
         if let pp = (body["extendedProperties"] as? [String: Any])?["private"] as? [String: Any] { Self.saveMarks(id, pp) }
