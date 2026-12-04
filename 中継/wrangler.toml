@@ -10,4 +10,4 @@ ALLOW_ORIGIN = "https://takuma181ww-art.github.io"
 
 [[kv_namespaces]]
 binding = "COUNTS"
-id = "0"   # 置く.sh が書きかえる
+id = "ce0744cf074349f6b7a44bd2b984d799"
