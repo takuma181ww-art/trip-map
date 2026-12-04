@@ -20,6 +20,11 @@ if grep -q "置く.sh が書きかえる" wrangler.toml; then
 fi
 grep '^GEMINI_API_KEY=' $K | cut -d= -f2- | $W secret put GEMINI_API_KEY
 grep '^TRIP_ALLOWED_EMAILS=' $TK | cut -d= -f2- | $W secret put ALLOWED_EMAILS
+# iPhone アプリの合い言葉(アプリの中は Google のログインが通らないため)。無ければここでつくる。画面には出さない
+grep -q '^TRIP_APP_KEY=.' $TK || echo "TRIP_APP_KEY=$(openssl rand -hex 32)" >> $TK
+grep '^TRIP_APP_KEY=' $TK | cut -d= -f2- | $W secret put APP_KEY
+grep '^TRIP_APP_KEY=' $TK | cut -d= -f2- > ../ios/Traveler/relay.key   # アプリに入れる(git には入れない。.gitignore)
+chmod 600 ../ios/Traveler/relay.key
 URL=$($W deploy 2>&1 | tee /dev/stderr | grep -oE 'https://[a-z0-9.-]+\.workers\.dev' | head -1)
 [ -n "$URL" ] || { echo "※ 住所が分からなかった"; exit 1; }
 sed -i '' "s|^const TT_RELAY = '[^']*';|const TT_RELAY = '$URL/timetable';|" ../index.html

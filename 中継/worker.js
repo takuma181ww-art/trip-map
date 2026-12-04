@@ -9,7 +9,8 @@
 // お金をかけない: 1日 DAILY_LIMIT 回まで。Gemini の 429 もそこで止める(課金の設定はしない)。
 // 同じ予定(日付・時刻・名前)は1日1回だけ Gemini に聞き、答えは KV に覚えて2回目からはそれを返す(iPhone 2台でも1回)。
 //
-// 秘密の設定(wrangler secret put): GEMINI_API_KEY・ALLOWED_EMAILS(カンマ区切り)
+// iPhone アプリ → 同じ POST を X-Trav-App: <合い言葉> で(アプリの中は Google のログインが通らないため。2026-12-04)
+// 秘密の設定(wrangler secret put): GEMINI_API_KEY・ALLOWED_EMAILS(カンマ区切り)・APP_KEY(アプリの合い言葉。置く.sh がつくる)
 // ふつうの設定(wrangler.toml の vars): GEMINI_MODEL・DAILY_LIMIT・GOOGLE_CLIENT_ID・ALLOW_ORIGIN
 
 const json = (obj, status = 200, env = {}) =>
@@ -69,8 +70,11 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(env) });
     if (request.method !== "POST" || url.pathname !== "/timetable") return json({ status: "error", reason: "not found" }, 404, env);
 
+    // iPhone アプリ(Google の通行証がない)は、アプリの中にだけある合い言葉(APP_KEY)で通す。ページからは今まで通り Google の通行証
+    const appKey = request.headers.get("X-Trav-App") || "";
     const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    if (!(await allowed(token, env))) return json({ status: "error", reason: "token" }, 401, env);
+    const viaApp = !!env.APP_KEY && appKey.length >= 32 && (await sha(appKey)) === (await sha(env.APP_KEY));
+    if (!viaApp && !(await allowed(token, env))) return json({ status: "error", reason: "token" }, 401, env);
 
     let b;
     try { b = await request.json(); } catch { return json({ status: "error", reason: "body" }, 400, env); }

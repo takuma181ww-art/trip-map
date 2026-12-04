@@ -1,1 +1,4 @@
 .DS_Store
+# iPhone アプリの中継の合い言葉(中継/置く.sh がつくる)
+ios/Traveler/relay.key
+中継/.wrangler/

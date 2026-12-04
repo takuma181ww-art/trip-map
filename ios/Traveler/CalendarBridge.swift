@@ -3,7 +3,7 @@ import WebKit
 
 /// アプリの中のページ(地図とカード・月)へ、iPhone のカレンダーの予定を渡す(2026-12-03 Taku「日常に予定が出ない」)
 /// ページは Google カレンダーの API の形で読み書きするので、同じ形で答える(Google にはつながない)
-/// - 予定の説明欄は渡さない(画面に出さない決まり)。ただし 2020年はじめの「ストックの鍵」の予定だけは渡す(画面には出ない)
+/// - 予定の説明欄は渡さない(画面に出さない決まり)。ただし 2020年はじめの「ストックの鍵」の予定(画面には出ない)と、【時刻表】の所だけは渡す
 /// - Google だけにある「予定の印」(位置・行けた など)は、この端末に覚える
 /// - 答えるのは自分のページ(takuma181ww-art.github.io/trip-map)だけ
 @MainActor
@@ -26,6 +26,10 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             return
         }
         guard store.authorized else { replyHandler(nil, "auth"); return }
+        if path == "timetable", method == "POST" {
+            Task { replyHandler(await askRelay(body), nil) }
+            return
+        }
         do { replyHandler(try handle(path: path, method: method, body: body), nil) }
         catch { replyHandler(nil, "gcal \(error.localizedDescription)") }
     }
@@ -107,9 +111,46 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             // 説明欄は渡さない。ストックの鍵(2020年はじめの印の予定)だけ渡す
             if e.startDate < Self.stockUntil, let n = e.notes, n.contains("stock-key:") { o["description"] = n }
             if c.type == .subscription, let n = e.notes { o["description"] = String(n.prefix(40)) }   // 祝日の種類(祭日/行事)
+            // 【時刻表】〜【/時刻表】の所だけは渡す(「次の便」を出すため。ほかの説明は渡さない。2026-12-04 Taku)
+            if o["description"] == nil, let n = e.notes, let tt = Self.timetable(in: n) { o["description"] = tt }
             if let pp = marks[id] ?? marks[e.calendarItemIdentifier] { o["extendedProperties"] = ["private": pp] }
             return o
         }
+    }
+
+    /// 説明欄から【時刻表】〜【/時刻表】だけを抜き出す(閉じる印がなければ最後まで)
+    private static func timetable(in notes: String) -> String? {
+        guard let a = notes.range(of: "【時刻表】") else { return nil }
+        if let b = notes.range(of: "【/時刻表】", range: a.upperBound..<notes.endIndex) {
+            return String(notes[a.lowerBound..<b.upperBound])
+        }
+        return String(notes[a.lowerBound...]) + "\n【/時刻表】"
+    }
+
+    // MARK: - 中継(時刻表のない電車・バスを Gemini に聞く)
+
+    /// 中継の合い言葉(アプリの中にだけある。ページには渡さない)。`中継/置く.sh` が `relay.key` をつくる。無ければ聞かない
+    private static let relayKey: String = {
+        guard let u = Bundle.main.url(forResource: "relay", withExtension: "key"),
+              let s = try? String(contentsOf: u, encoding: .utf8) else { return "" }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }()
+    private static let relayURL = URL(string: "https://trip-relay.taku-flower.workers.dev/timetable")!
+
+    /// ページの代わりに中継へ聞く(Google の通行証がないので、アプリの合い言葉で通る)
+    private func askRelay(_ body: [String: Any]) async -> [String: Any] {
+        guard !Self.relayKey.isEmpty else { return ["status": "error", "reason": "nokey"] }
+        var req = URLRequest(url: Self.relayURL, timeoutInterval: 60)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(Self.relayKey, forHTTPHeaderField: "X-Trav-App")
+        // 渡すのは日付・時刻・予定の名前・場所・駅だけ(ページが渡したものから、この5つだけ選ぶ)
+        var send: [String: String] = [:]
+        for k in ["date", "time", "name", "place", "stations"] { if let v = body[k] as? String { send[k] = v } }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: send)
+        guard let (d, _) = try? await URLSession.shared.data(for: req),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return ["status": "error"] }
+        return o
     }
 
     private static func parse(_ s: String) -> Date? {
