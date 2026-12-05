@@ -4,7 +4,7 @@ import WidgetKit
 /// 設定の「天気の見せ方」(2026-12-05)
 struct WeatherSettings: View {
     @AppStorage(Shared.bandAuto, store: Shared.d) private var bandAuto = true
-    @AppStorage(Shared.swapWhileBand, store: Shared.d) private var swap = true
+    @AppStorage(Shared.swapWhileBand, store: Shared.d) private var swap = false
     @AppStorage(Shared.homeName, store: Shared.d) private var homeName = ""
     @State private var showing = BandController.showing
     @State private var busy = false

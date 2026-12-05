@@ -22,7 +22,9 @@ enum Shared {
     static let bandDay = "wx.bandDay"             // 自動で出した日(1日1回)
 
     static func registerDefaults() {
-        d.register(defaults: [swapWhileBand: true, bandAuto: true])
+        // 入れかえは、自分で設定でオンにした端末だけ(2026-12-05)。前は最初からオンで、奥さんの iPhone で
+        // 選んでいた「天気(気温)」の枠2つが、帯が出た間ずっと同じ「次の予定」2つに変わっていた
+        d.register(defaults: [swapWhileBand: false, bandAuto: true])
     }
 
     static var bandShowing: Bool {

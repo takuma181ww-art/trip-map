@@ -46,7 +46,8 @@ enum BandController {
 
     /// 出ている帯の天気を取り直す(アプリを開いた時・裏の読み直し)
     static func refresh() async {
-        guard let a = current else {
+        // 帯(ライブアクティビティ)を許可していない端末では、出ていない扱いにする(ウィジェットを入れかえない)
+        guard let a = current, enabled else {
             if Shared.bandShowing { Shared.d.set(0, forKey: Shared.bandUntil); WidgetCenter.shared.reloadAllTimelines() }
             return
         }
