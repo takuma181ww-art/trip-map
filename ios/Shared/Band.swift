@@ -16,6 +16,20 @@ struct NextEv: Hashable {
     let title: String
     let start: Date
     let allDay: Bool
+    /// 場所の名前(住所の前まで。2026-12-05 Takuさん「どこが入ったか分からない」)。なければ nil
+    var place: String? = nil
+
+    /// 場所の文字から、お店などの名前だけ(「とうふ屋うかい 鷺沼店 神奈川県川崎市…」→「とうふ屋うかい 鷺沼店」)
+    static func placeName(_ loc: String?) -> String? {
+        guard var s = loc?.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        for cut in ["〒", ",", "、"] { if let r = s.range(of: cut) { s = String(s[..<r.lowerBound]) } }
+        if let r = s.range(of: "(北海道|東京都|京都府|大阪府|[^ 　]{2,3}県)", options: .regularExpression), r.lowerBound > s.startIndex {
+            s = String(s[..<r.lowerBound])
+        }
+        s = s.trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? nil : s
+    }
 
     /// 小さい丸に入る短い名前: 最後の言葉の「の」の前まで・6文字まで
     /// (「フィット 車検の引き取り」→「車検」・「ワタナベ歯科」→「ワタナベ歯科」)
@@ -62,11 +76,11 @@ struct NextEv: Hashable {
             .filter { $0.status != .canceled }
         let timed = evs.filter { !$0.isAllDay && $0.startDate >= now.addingTimeInterval(-60) }
             .sorted { $0.startDate < $1.startDate }
-            .map { NextEv(title: name($0), start: $0.startDate, allDay: false) }
+            .map { NextEv(title: name($0), start: $0.startDate, allDay: false, place: placeName($0.location)) }
         if !timed.isEmpty { return Array(timed.prefix(limit)) }
         return evs.filter(\.isAllDay).sorted { $0.startDate < $1.startDate }
             .filter { $0.startDate >= WxFmt.cal.startOfDay(for: now) }
-            .prefix(limit).map { NextEv(title: name($0), start: $0.startDate, allDay: true) }
+            .prefix(limit).map { NextEv(title: name($0), start: $0.startDate, allDay: true, place: placeName($0.location)) }
     }
 
     private static func name(_ e: EKEvent) -> String {

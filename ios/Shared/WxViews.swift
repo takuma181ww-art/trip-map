@@ -74,6 +74,11 @@ struct NextRectView: View {
                 Text(e.title)
                     .font(.system(size: 18, weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.7)
+                if let p = e.place {
+                    Text("📍\(p)")
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
@@ -148,7 +153,13 @@ struct NextSmallView: View {
                     .monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
                 Text(e.title)
                     .font(.system(size: 20, weight: .bold))
-                    .lineLimit(2).minimumScaleFactor(0.6)
+                    .lineLimit(e.place == nil ? 2 : 1).minimumScaleFactor(0.6)
+                if let p = e.place {
+                    Text("📍\(p)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
                 Spacer(minLength: 0)
                 if !e.allDay {
                     Text(e.remain(from: now))
