@@ -1,6 +1,7 @@
 import SwiftUI
 import BackgroundTasks
 import UserNotifications
+import WidgetKit
 
 // トラベラー(iPhone / iPad アプリ)
 // 予定は iPhone のカレンダー(EventKit)から読む。Google の許可は使わない。
@@ -19,6 +20,13 @@ struct TravelerApp: App {
                 .environmentObject(store)
                 .environmentObject(router)
                 .environment(\.locale, Locale(identifier: "ja_JP"))
+                // ウィジェットを押した時: traveler://band/start(天気の帯を出す)・traveler://daily
+                .onOpenURL { url in
+                    if url.host == "band" {
+                        Task { await BandController.start() }
+                    }
+                    if url.host == "daily" || url.host == "band" { router.tab = .daily }
+                }
         }
         .onChange(of: phase) { _, p in
             switch p {
@@ -27,6 +35,10 @@ struct TravelerApp: App {
                 Task {
                     await store.refresh()
                     await Notifier.reschedule()
+                    // 天気: 朝の時刻を過ぎて最初に開いたら帯を出す(毎朝自動がオンの時)・出ている帯は取り直す
+                    await BandController.autoStartIfMorning()
+                    await BandController.refresh()
+                    WidgetCenter.shared.reloadAllTimelines()
                 }
             case .background:
                 WebHost.shared.pageHidden()
@@ -60,6 +72,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let tomorrow = (response.notification.request.content.userInfo["day"] as? String) == "tomorrow"
+        // 朝の知らせを押したら天気の帯も出す(毎朝自動がオンの時)
+        if !tomorrow {
+            Shared.registerDefaults()
+            if Shared.d.bool(forKey: Shared.bandAuto) {
+                await MainActor.run { Task { await BandController.start() } }
+            }
+        }
         await MainActor.run {
             Router.shared.tab = .daily
             Router.shared.focusTomorrow = tomorrow

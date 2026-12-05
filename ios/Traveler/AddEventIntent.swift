@@ -29,5 +29,24 @@ struct TravelerShortcuts: AppShortcutsProvider {
             shortTitle: "予定を入れる",
             systemImageName: "calendar.badge.plus"
         )
+        AppShortcut(
+            intent: StartBandIntent(),
+            phrases: [
+                "\(.applicationName)で天気の帯を出して",
+                "\(.applicationName)の天気の帯を出して",
+                "\(.applicationName)で天気を出して",
+            ],
+            shortTitle: "天気の帯を出す",
+            systemImageName: "cloud.sun.fill"
+        )
+        AppShortcut(
+            intent: StopBandIntent(),
+            phrases: [
+                "\(.applicationName)で天気の帯を消して",
+                "\(.applicationName)の天気の帯を消して",
+            ],
+            shortTitle: "天気の帯を消す",
+            systemImageName: "xmark.circle"
+        )
     }
 }

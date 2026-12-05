@@ -17,6 +17,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                WeatherSettings()
+
                 Section("起動した時に開く画面") {
                     Picker("開く画面", selection: $startScreen) {
                         ForEach(Screen.allCases) { Text($0.label).tag($0.rawValue) }
