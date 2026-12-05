@@ -366,6 +366,16 @@
   }
   .badge.fam { color: #fff; background: #2f9e44; }
   .badge.prev { color: #fff; background: #7048e8; }
+  /* 場所を入れる前の確かめ(2026-12-05) */
+  .place-ok { position: fixed; inset: 0; z-index: 100000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .place-ok-box { background: var(--card, #fff); color: var(--text, #222); border-radius: 18px; padding: 20px 18px 16px; width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .place-ok-box .po-q { margin: 0 0 4px; font-size: 19px; font-weight: 800; }
+  .place-ok-box .po-h { margin: 0 0 12px; font-size: 14px; color: var(--sub, #666); }
+  .place-ok-box .po-name { display: block; font-size: 20px; line-height: 1.35; }
+  .place-ok-box .po-addr { display: block; margin-top: 4px; font-size: 15px; color: var(--sub, #666); line-height: 1.4; }
+  .place-ok-box .po-btns { display: flex; gap: 10px; margin-top: 18px; }
+  .place-ok-box .po-btns button { flex: 1; min-height: 50px; border-radius: 12px; border: 1px solid #ccc; background: #f2f2f2; color: inherit; font-size: 17px; font-weight: 700; }
+  .place-ok-box .po-btns .yes { background: var(--accent, #c2410c); border-color: transparent; color: #fff; }
   .badge.me { color: #fff; background: #1a73e8; }
   .badge.floor { color: #fff; background: var(--accent); font-size: 12px; }
   /* 行き先はこれですか?(行き先のないカレンダーの予定) */
@@ -1926,11 +1936,19 @@ function setupDailyAdd() {
     if (sheet.dataset.assign != null && k >= 0) {
       const ai = assignIdx(sheet.dataset.assign);
       if (ai == null) { toast('元の予定が見つかりませんでした。カードの「ほかを探す」からもう一度選んでください'); return; }
-      saveAssign(null);
-      setEventPlace(ai, found[k]);
+      setEventPlace(ai, found[k]).then(ok => { if (ok !== false) saveAssign(null); });   // やめた時は探している途中のまま
       return;
     }
     const entry = k < 0 ? { name: e.currentTarget.dataset.q } : found[k];
+    if (k >= 0) {   // 見つけた場所を新しく足す・今いるお店を「行けた」で記録する時も、同じ確かめをはさむ
+      const here = sheet.dataset.here != null;
+      askPlaceOk(entry, here ? '「行けた」の印を付けて記録します' : `${dailyLabel(data.date)}の予定に足します`, here ? '記録する' : '入れる').then(ok => {
+        if (!ok) return;
+        if (here) { const v = loadVisits(); v[visitId(data.date, entry)] = { s: 'done', t: toHM(nowMin()), auto: false }; saveVisits(v); }
+        addDaily(entry);
+      });
+      return;
+    }
     // 今いるお店の記録は、足すのと同時に「行けた」の印を付ける
     if (sheet.dataset.here != null && k >= 0) { const v = loadVisits(); v[visitId(data.date, entry)] = { s: 'done', t: toHM(nowMin()), auto: false }; saveVisits(v); }
     addDaily(entry);
@@ -2584,8 +2602,27 @@ async function fillAskPlaces() {
     await new Promise(r => setTimeout(r, 1100));
   }
 }
+// 場所を入れる前の確かめ(2026-12-05 Takuさん「候補をタップした瞬間に予定へ入ってしまう」)。
+// 店名・住所を見せ、「入れる」を押した時だけ true。「やめる」・外を押すと false(候補の一覧はそのまま残る)。
+// 予定の場所を決める所は全部 setEventPlace を通るので、ここで聞けば取りこぼしがない。新しく足す所(addDaily・addFromPlanner・今いるお店)も同じ窓を使う
+function askPlaceOk(place, head, yes = '入れる') {
+  return new Promise(done => {
+    const sub = place.addr || (place.kind ? candSub(place) : '') || (place.lat != null ? `${(+place.lat).toFixed(5)}, ${(+place.lng).toFixed(5)}` : '');
+    const d = document.createElement('div');
+    d.className = 'place-ok';
+    d.innerHTML = `<div class="place-ok-box" role="dialog" aria-modal="true" aria-label="この場所でいいですか?">
+      <p class="po-q">この場所でいいですか?</p>${head ? `<p class="po-h">${esc(head)}</p>` : ''}
+      <b class="po-name">${esc(place.name || '(名前なし)')}</b>${sub ? `<span class="po-addr">${esc(sub)}</span>` : ''}
+      <div class="po-btns"><button type="button" data-po="no">やめる</button><button type="button" data-po="yes" class="yes">${esc(yes)}</button></div></div>`;
+    const end = v => { d.remove(); done(v); };
+    d.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-po]'); if (b) end(b.dataset.po === 'yes'); else if (e.target === d) end(false); });
+    document.body.appendChild(d);
+    d.querySelector('[data-po="yes"]').focus();
+  });
+}
 async function setEventPlace(i, place, stay = false) {
   const it = items[i];
+  if (!await askPlaceOk(place, `「${it.name}」の場所に入れます`)) return false;
   if (!it.canWrite) {   // 読むだけのカレンダーは書き戻せないので、この端末に覚える
     const v = loadPlaceFix(); v[it.eventId] = { lat: place.lat, lng: place.lng, q: `${place.name} ${place.addr || ''}`.trim(), exact: !!place.exact };
     try { localStorage.setItem(PLACEFIX_KEY, JSON.stringify(v)); } catch (e) {}
@@ -2874,6 +2911,7 @@ function afterLast() {
   return last ? { after: String(last.id), time: endOf(last) } : { after: '', time: '' };
 }
 async function addFromPlanner(r) {
+  if (!await askPlaceOk(r, `${dailyLabel(data.date)}の予定に足します`)) return;
   const cal = $('#plCal').value;
   let time = $('#plTime').value, after = '';
   if (!time) ({ after, time } = afterLast());
@@ -3784,7 +3822,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-gdirect';
+const BUILD = '2026-12-05-placeok';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
