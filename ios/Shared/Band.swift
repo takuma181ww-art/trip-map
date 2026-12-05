@@ -17,14 +17,23 @@ struct NextEv: Hashable {
     let start: Date
     let allDay: Bool
 
-    /// 「次 17:00 車検」
+    /// 小さい丸に入る短い名前: 最後の言葉の「の」の前まで・6文字まで
+    /// (「フィット 車検の引き取り」→「車検」・「ワタナベ歯科」→「ワタナベ歯科」)
+    var short: String {
+        let words = title.split(whereSeparator: { " 　".contains($0) }).map(String.init)
+        let last = words.last ?? title
+        let head = last.components(separatedBy: "の").first ?? last
+        return String((head.isEmpty ? last : head).prefix(6))
+    }
+
+    /// 時計の上の1行「17:00 フィット 車検の引き取り」(明日なら頭に「明日」)
     var inline: String {
         let c = WxFmt.cal
         let day: String
         if c.isDateInToday(start) { day = "" }
         else if c.isDateInTomorrow(start) { day = "明日 " }
         else { day = "\(c.component(.month, from: start))/\(c.component(.day, from: start)) " }
-        return "次 \(day)\(allDay ? "終日" : WxFmt.hm(start)) \(title)"
+        return "\(day)\(allDay ? "終日" : WxFmt.hm(start)) \(title)"
     }
 
     var dayLabel: String {

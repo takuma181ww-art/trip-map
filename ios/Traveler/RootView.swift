@@ -36,8 +36,12 @@ struct RootView: View {
         }
         // 写真を撮るため(起動の引数 -wxGallery sample|live・-wxBand start)
         .fullScreenCover(isPresented: .constant(UserDefaults.standard.string(forKey: "wxGallery") != nil)) {
-            NavigationStack { WxGallery(sampleMode: UserDefaults.standard.string(forKey: "wxGallery") != "live") }
-                .preferredColorScheme(.dark)
+            let g = UserDefaults.standard.string(forKey: "wxGallery") ?? ""
+            Group {
+                if g.hasPrefix("lock") { LockMock(layout: g.contains("B") ? "B" : "A", sample: g.hasSuffix("s")) }
+                else { NavigationStack { WxGallery(sampleMode: g != "live") } }
+            }
+            .preferredColorScheme(.dark)
         }
         .task {
             if UserDefaults.standard.string(forKey: "wxBand") == "start" { await BandController.start() }

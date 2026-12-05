@@ -13,6 +13,7 @@ struct TravelerWidgets: WidgetBundle {
         TempWidget()
         RainWidget()
         NextWidget()
+        NextNextWidget()
         BandActivity()
     }
 }
@@ -76,8 +77,8 @@ struct TempWidget: Widget {
             TempEntryView(e: e)
         }
         .configurationDisplayName("天気(気温を大きく)")
-        .description("今の気温を枠いっぱいに出します。横置き(スタンバイ)では最高・最低と雨の時刻も。押すと天気の帯を出します。")
-        .supportedFamilies([.accessoryRectangular, .systemSmall])
+        .description("今の気温を大きく出します。小さい丸は「☀ 13° 晴れ」。横置き(スタンバイ)では最高・最低と雨の時刻も。押すと天気の帯を出します。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .systemSmall])
     }
 }
 
@@ -89,6 +90,10 @@ struct TempEntryView: View {
         case .systemSmall:
             WeatherSmallView(snap: e.snap, now: e.date)
                 .containerBackground(for: .widget) { SmallBG(mood: e.snap?.mood) }
+                .widgetURL(bandURL)
+        case .accessoryCircular:
+            TempCircleView(snap: e.snap, now: e.date)
+                .containerBackground(for: .widget) { AccessoryWidgetBackground() }
                 .widgetURL(bandURL)
         default:
             Group {
@@ -106,6 +111,23 @@ struct TempEntryView: View {
 struct RainWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "wx.rain", provider: WxProvider()) { e in
+            RainEntryView(e: e)
+        }
+        .configurationDisplayName("天気(雨)")
+        .description("今日の雨の確率を大きく、何時から雨かも出します。小さい丸は「☂ 0% 雨なし」。押すと天気の帯を出します。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+    }
+}
+
+struct RainEntryView: View {
+    let e: WxEntry
+    @Environment(\.widgetFamily) private var family
+    var body: some View {
+        if family == .accessoryCircular {
+            RainCircleView(snap: e.snap, now: e.date)
+                .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+                .widgetURL(bandURL)
+        } else {
             Group {
                 if e.swap { NextRectView(ev: e.next(1), now: e.date) }
                 else { RainRectView(snap: e.snap, now: e.date) }
@@ -113,9 +135,6 @@ struct RainWidget: Widget {
             .containerBackground(for: .widget) { AccessoryWidgetBackground() }
             .widgetURL(e.swap ? dailyURL : bandURL)
         }
-        .configurationDisplayName("天気(雨)")
-        .description("今日の雨の確率を大きく、下に何時から雨かを出します。押すと天気の帯を出します。")
-        .supportedFamilies([.accessoryRectangular])
     }
 }
 
@@ -127,8 +146,33 @@ struct NextWidget: Widget {
             NextEntryView(e: e)
         }
         .configurationDisplayName("次の予定")
-        .description("次の予定の時刻と名前。時計の上の1行や、横置き(スタンバイ)で大きく出します。")
-        .supportedFamilies([.accessoryInline, .accessoryRectangular, .systemSmall])
+        .description("次の予定の時刻と名前。時計の上の1行・小さい丸・横置き(スタンバイ)で大きく出します。")
+        .supportedFamilies([.accessoryInline, .accessoryCircular, .accessoryRectangular, .systemSmall])
+    }
+}
+
+/// その次の予定(小さい丸を4つ並べる時の4つ目)
+struct NextNextWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "next2", provider: WxProvider()) { e in
+            NextNextEntryView(e: e)
+        }
+        .configurationDisplayName("その次の予定")
+        .description("次の予定のもう1つあと。小さい丸を4つ並べる時に。")
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular])
+    }
+}
+
+struct NextNextEntryView: View {
+    let e: WxEntry
+    @Environment(\.widgetFamily) private var family
+    var body: some View {
+        Group {
+            if family == .accessoryCircular { NextCircleView(ev: e.next(1), now: e.date) }
+            else { NextRectView(ev: e.next(1), now: e.date) }
+        }
+        .containerBackground(for: .widget) { AccessoryWidgetBackground() }
+        .widgetURL(dailyURL)
     }
 }
 
@@ -140,6 +184,10 @@ struct NextEntryView: View {
         case .accessoryInline:
             Text(e.next()?.inline ?? "このあと予定なし")
                 .containerBackground(for: .widget) { Color.clear }
+                .widgetURL(dailyURL)
+        case .accessoryCircular:
+            NextCircleView(ev: e.next(), now: e.date)
+                .containerBackground(for: .widget) { AccessoryWidgetBackground() }
                 .widgetURL(dailyURL)
         case .systemSmall:
             NextSmallView(ev: e.next(), now: e.date)

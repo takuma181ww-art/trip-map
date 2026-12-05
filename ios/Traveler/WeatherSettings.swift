@@ -41,6 +41,8 @@ struct WeatherSettings: View {
             }
             .disabled(busy)
             NavigationLink("見た目の見本") { WxGallery() }
+            NavigationLink("ロック画面の並べ方 A(小さい丸4つ)") { LockMock(layout: "A") }
+            NavigationLink("ロック画面の並べ方 B(今の枠2つ)") { LockMock(layout: "B") }
         } header: {
             Text("天気の見せ方")
         } footer: {
