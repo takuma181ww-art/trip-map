@@ -78,7 +78,7 @@ struct TempWidget: Widget {
             TempEntryView(e: e)
         }
         .configurationDisplayName("天気(気温を大きく)")
-        .description("今の気温を大きく出します。小さい丸は「☀ 13° 晴れ」。横置き(スタンバイ)では最高・最低と雨の時刻も。押すと天気の帯を出します。")
+        .description("今の気温を大きく出します。小さい丸は「☀ 13° 晴れ」。横置き(スタンバイ)では最高・最低と雨の時刻も。押すとアプリの今日を開きます(設定で天気の帯をオンにした時は帯も出します)。")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .systemSmall])
     }
 }
@@ -115,7 +115,7 @@ struct RainWidget: Widget {
             RainEntryView(e: e)
         }
         .configurationDisplayName("天気(雨)")
-        .description("今日の雨の確率を大きく、何時から雨かも出します。小さい丸は「☂ 0% 雨なし」。押すと天気の帯を出します。")
+        .description("今日の雨の確率を大きく、何時から雨かも出します。小さい丸は「☂ 0% 雨なし」。押すとアプリの今日を開きます(設定で天気の帯をオンにした時は帯も出します)。")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular])
     }
 }

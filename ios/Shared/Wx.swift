@@ -24,7 +24,9 @@ enum Shared {
     static func registerDefaults() {
         // 入れかえは、自分で設定でオンにした端末だけ(2026-12-05)。前は最初からオンで、奥さんの iPhone で
         // 選んでいた「天気(気温)」の枠2つが、帯が出た間ずっと同じ「次の予定」2つに変わっていた
-        d.register(defaults: [swapWhileBand: false, bandAuto: true])
+        // 帯(ライブアクティビティ)を自動で出すのも、設定でオンにした端末だけ(2026-12-05)。前は最初からオンで、
+        // アプリを開いただけで奥さんのロック画面に天気のカードと「許可しますか?」が出ていた
+        d.register(defaults: [swapWhileBand: false, bandAuto: false])
     }
 
     static var bandShowing: Bool {

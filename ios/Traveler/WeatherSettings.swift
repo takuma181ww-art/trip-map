@@ -3,7 +3,7 @@ import WidgetKit
 
 /// 設定の「天気の見せ方」(2026-12-05)
 struct WeatherSettings: View {
-    @AppStorage(Shared.bandAuto, store: Shared.d) private var bandAuto = true
+    @AppStorage(Shared.bandAuto, store: Shared.d) private var bandAuto = false
     @AppStorage(Shared.swapWhileBand, store: Shared.d) private var swap = false
     @AppStorage(Shared.homeName, store: Shared.d) private var homeName = ""
     @State private var showing = BandController.showing
@@ -27,7 +27,7 @@ struct WeatherSettings: View {
             }
             .disabled(busy)
             if !msg.isEmpty { Text(msg).foregroundStyle(.red) }
-            Toggle("帯を毎朝自動で出す", isOn: $bandAuto)
+            Toggle("帯(ライブアクティビティ)を毎朝自動で出す", isOn: $bandAuto)
             Toggle("帯が出ている間は、ロック画面の天気の枠を「次の予定」にする", isOn: $swap)
                 .onChange(of: swap) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
             LabeledContent("天気の場所", value: homeName.isEmpty ? "まだ決めていない" : homeName)

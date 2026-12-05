@@ -22,7 +22,9 @@ struct TravelerApp: App {
                 .environment(\.locale, Locale(identifier: "ja_JP"))
                 // ウィジェットを押した時: traveler://band/start(天気の帯を出す)・traveler://daily
                 .onOpenURL { url in
-                    if url.host == "band" {
+                    // 天気の枠を押しただけでは帯を出さない(設定で「毎朝自動」をオンにした端末だけ)
+                    Shared.registerDefaults()
+                    if url.host == "band", Shared.d.bool(forKey: Shared.bandAuto) {
                         Task { await BandController.start() }
                     }
                     if url.host == "daily" || url.host == "band" { router.tab = .daily }
