@@ -14,7 +14,7 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     /// Google Cloud の「OAuth クライアント ID(iOS・バンドル ID com.takuvlog.Traveler.ios)」。公開してよい値(秘密の鍵ではない)
     /// Takuさんの登録が済んだらここに入れる(空なら Google 直結は使わない)
-    static let clientID = ""
+    static let clientID = "80654326956-80nff5qrg0uas02qrnngtn0hkqhp8ibm.apps.googleusercontent.com"   // 2026-12-05 作成(TakuVLOG Traveler・iOS クライアント 1)
     static let scope = "openid email https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events"
 
     var configured: Bool { !Self.clientID.isEmpty }
