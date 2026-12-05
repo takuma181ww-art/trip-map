@@ -1,0 +1,20 @@
+#!/bin/zsh
+# main へ出す(= 公開する)前に、家族の端末の古いアプリでページが出るかを試す(2026-12-05)
+# 入れ方: git config core.hooksPath .githooks(このリポジトリで1回)
+# 通らなければ push を止める。どうしても急ぐ時だけ TRAV_SKIP_OLDAPP=1 git push …(理由を README の記録に残す)
+[[ -n ${TRAV_SKIP_OLDAPP:-} ]] && exit 0
+REPO=$(git rev-parse --show-toplevel)
+while read lref lsha rref rsha; do
+  [[ $rref == refs/heads/main ]] || continue
+  [[ $lsha == 0000000000000000000000000000000000000000 ]] && continue
+  # ページ(index.html)が変わらない push は試さない
+  if [[ $rsha != 0000000000000000000000000000000000000000 ]] && git cat-file -e $rsha 2>/dev/null \
+     && git diff --quiet $rsha $lsha -- index.html; then continue; fi
+  TMP=$(mktemp -d)
+  git archive $lsha | tar -x -C $TMP
+  zsh $REPO/ios/古いアプリで試す.sh $TMP
+  rc=$?
+  mv $TMP ~/.Trash/ 2>/dev/null
+  [[ $rc == 0 ]] || { print "main への push を止めました(古いアプリでページが出ません)"; exit 1; }
+done
+exit 0

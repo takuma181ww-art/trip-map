@@ -127,6 +127,37 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         decisionHandler(.allow)
     }
 
+    // 白いままにしない(2026-12-05 Taku「iPhone Air で開くと何も出ない」)
+    // - ページの中身を iOS が止めた(裏にいる間にメモリが足りなくなった など)→ 読み直す
+    // - 電波がなくて読めなかった → 知らせと「読み直す」を出す(前は何も出ず、白いままだった)
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        showLoadError(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        showLoadError(error)
+    }
+
+    private func showLoadError(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }   // 別のページへ移った時の取りやめは、まちがいではない
+        let back = (web.url?.absoluteString).flatMap { isOurs(URL(string: $0)) && $0.hasPrefix("http") ? $0 : nil }
+            ?? Self.base + "?mode=" + (Router.shared.tab.rawValue)
+        let html = """
+            <meta name=viewport content="width=device-width,initial-scale=1">
+            <body style="font:17px -apple-system;padding:40px 24px;color:#333;background:#f4f3ef">
+            <p style="font-size:22px;font-weight:700">ページを読めませんでした</p>
+            <p>電波や Wi-Fi を確かめて、下のボタンを押してください。</p>
+            <p style="color:#888;font-size:13px">\(error.localizedDescription)</p>
+            <a href="\(back)" style="display:block;margin-top:24px;padding:16px;border-radius:14px;background:#e8590c;color:#fff;text-align:center;font-weight:700;text-decoration:none">読み直す</a>
+            </body>
+            """
+        web.loadHTMLString(html, baseURL: nil)
+    }
+
     // ページの中で旅行・日常・月を移ったら(月の日付から日常へ など)、下のボタンもそろえる
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if let m = shownMode, Router.shared.tab != m { Router.shared.tab = m }
@@ -158,7 +189,7 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
 
     private func top() -> UIViewController? {
-        var v = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController
+        var v = GoogleAuth.activeWindow()?.rootViewController
         while let p = v?.presentedViewController { v = p }
         return v
     }

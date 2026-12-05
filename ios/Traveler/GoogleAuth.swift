@@ -1,6 +1,7 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import os
 import UIKit
 
 /// Google カレンダーと直接やりとりするためのログイン(2026-12-05 Taku「Safari 版のように Google と直接」)
@@ -24,6 +25,18 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
     private var access: (v: String, exp: Date)?
     private var session: ASWebAuthenticationSession?
     private var refreshing: Task<String?, Never>?
+    /// 最後のログインが通らなかった理由(ページの知らせに出す。押しても何も起きない、を無くすため)
+    private(set) var lastError: String?
+    let log = Logger(subsystem: "com.takuvlog.Traveler", category: "google")
+
+    private static func why(_ e: Error) -> String {
+        guard let c = (e as? ASWebAuthenticationSessionError)?.code else { return e.localizedDescription }
+        switch c {
+        case .canceledLogin: return "やめました"
+        case .presentationContextNotProvided, .presentationContextInvalid: return "Google の画面を出す場所が見つかりませんでした"
+        default: return e.localizedDescription
+        }
+    }
 
     // MARK: - キーチェーン(更新の通行証とメール)
 
@@ -58,6 +71,7 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
     /// { ready: 登録済みか, token, exp(ミリ秒), email }。ログインしていなければ token なし
     func state() async -> [String: Any] {
         var o: [String: Any] = ["ready": configured]
+        if let e = lastError { o["err"] = e }
         if let t = await token() {
             o["token"] = t
             o["exp"] = (access?.exp.timeIntervalSince1970 ?? 0) * 1000
@@ -102,22 +116,39 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
             .init(name: "code_challenge", value: challenge), .init(name: "code_challenge_method", value: "S256"),
             .init(name: "state", value: state), .init(name: "prompt", value: "select_account consent"),
         ]
+        lastError = nil
+        log.notice("Google: ログインを始める")
         let back: URL? = await withCheckedContinuation { cont in
-            let s = ASWebAuthenticationSession(url: c.url!, callbackURLScheme: redirectScheme) { url, _ in
+            let s = ASWebAuthenticationSession(url: c.url!, callbackURLScheme: redirectScheme) { [weak self] url, err in
+                if let err { self?.lastError = Self.why(err); self?.log.error("Google: 窓から戻った \(String(describing: err), privacy: .public)") }
                 cont.resume(returning: url)
             }
             s.presentationContextProvider = self
             s.prefersEphemeralWebBrowserSession = false   // Safari でログイン済みなら、そのアカウントを選ぶだけで済む
             session = s
-            if !s.start() { cont.resume(returning: nil) }
+            let ok = s.start()
+            log.notice("Google: 窓を出す start=\(ok, privacy: .public)")
+            if !ok { lastError = "Google の画面を出せませんでした"; cont.resume(returning: nil) }
         }
         session = nil
         guard let back, let q = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems,
               q.first(where: { $0.name == "state" })?.value == state,
-              let code = q.first(where: { $0.name == "code" })?.value else { return false }
+              let code = q.first(where: { $0.name == "code" })?.value else {
+            if back != nil {
+                let e = (back.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "error" }?.value }) ?? "戻り先がちがう"
+                lastError = "Google から: \(e)"
+                log.error("Google: 戻りに code がない \(e, privacy: .public)")
+            }
+            return false
+        }
         let r = await post(["client_id": Self.clientID, "grant_type": "authorization_code", "code": code,
                             "code_verifier": verifier, "redirect_uri": redirectURI])
-        guard let v = r?["access_token"] as? String, let refresh = r?["refresh_token"] as? String else { return false }
+        guard let v = r?["access_token"] as? String, let refresh = r?["refresh_token"] as? String else {
+            let e = (r?["error"] as? String) ?? "通信できませんでした"
+            lastError = "Google から: \(e)"   // invalid_client なら ID の読み違い
+            log.error("Google: 通行証をもらえない \(e, privacy: .public)")
+            return false
+        }
         access = (v, Date().addingTimeInterval((r?["expires_in"] as? Double) ?? 3600))
         saved = Saved(refresh: refresh, email: (r?["id_token"] as? String).flatMap(Self.emailIn))
         return true
@@ -135,9 +166,21 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         access = nil
     }
 
+    /// 前に出ている窓(2026-12-05 iPad で Google の画面が出なかった)
+    /// 前は connectedScenes.first を使っていた。iPad では前に出ていない画面(裏の窓・ウィジェットの設定など)が先に来ることがあり、
+    /// その窓は見えないので、Google の画面がどこにも出なかった
+    static func activeWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let s = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive } ?? scenes.first
+        return s?.keyWindow ?? s?.windows.first { $0.isKeyWindow } ?? s?.windows.first
+    }
+
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
-        return scene?.keyWindow ?? ASPresentationAnchor()
+        if let w = Self.activeWindow() { return w }
+        log.error("Google: 出す窓が見つからない")
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!
+        return ASPresentationAnchor(windowScene: scene)
     }
 
     // MARK: - 下まわり
