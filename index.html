@@ -694,6 +694,7 @@
     <div class="tool-list">
       <button type="button" data-tool="fare"><span class="ic">🚇</span><span>交通費の見積もり<small>予定を電車・バスで回ると、いくらくらい?(IC カードのチャージのめやす)</small></span></button>
     </div>
+    <p id="placesUse" style="margin:12px 2px 0;font-size:13px;color:#777"></p>
     <div class="row"><button type="button" data-act="close">閉じる</button></div>
   </div>
 </div>
@@ -1689,7 +1690,7 @@ async function openFareSheet() {
   box.dataset.text = days.length ? fareText(days, all) : '';
 }
 function setupTools() {
-  $('#toolBtn').addEventListener('click', () => { $('#toolSheet').hidden = false; });
+  $('#toolBtn').addEventListener('click', () => { $('#placesUse').textContent = placesUseText(); $('#toolSheet').hidden = false; });
   $('#toolSheet').addEventListener('click', e => {
     const b = e.target.closest('button');
     if (e.target.id === 'toolSheet' || b?.dataset.act === 'close') { $('#toolSheet').hidden = true; return; }
@@ -1794,7 +1795,22 @@ async function addDaily(entry) {
 const PLACES_KEY = 'AIzaSyAaQ8vlRiBZGH8ogLl-L8fXjpqstf-VDfg';
 // この端末で1日に Google で探す回数の上限(使いすぎの歯止め。超えたら OpenStreetMap で探す)
 const PLACES_DAILY_MAX = 60;
-async function findPlacesGoogle(q, c) {
+// 2026-12-05 Takuさん「昼過ぎで60回は多すぎる」: 数えるのは Google が答えた時だけ(失敗は数えない)。
+// 何に使ったかも数えて、便利メニューに出す(次に多かった時にすぐ分かるように)
+const PLACES_WHY = { cand: '予定の候補', addr: '予定の住所', hist: '前に行った所', here: '今ここ', search: '自分で探した' };
+const placesUsed = () => +(store('localStorage', 'places-used:' + todayStr()) || 0);
+const placesLeft = () => !!PLACES_KEY && placesUsed() < PLACES_DAILY_MAX;
+function placesWhy() { try { return JSON.parse(store('localStorage', 'places-why:' + todayStr()) || '{}') || {}; } catch (e) { return {}; } }
+function placesCount(why) {
+  store('localStorage', 'places-used:' + todayStr(), String(placesUsed() + 1));
+  const w = placesWhy(); w[why] = (w[why] || 0) + 1;
+  store('localStorage', 'places-why:' + todayStr(), JSON.stringify(w));
+}
+function placesUseText() {
+  const w = placesWhy(), parts = Object.keys(PLACES_WHY).filter(k => w[k]).map(k => `${PLACES_WHY[k]} ${w[k]}`);
+  return `今日の Google の場所の検索: ${placesUsed()}回 / ${PLACES_DAILY_MAX}回${parts.length ? `(${parts.join('・')})` : ''}`;
+}
+async function findPlacesGoogle(q, c, why = 'search') {
   const body = { textQuery: q, languageCode: 'ja', maxResultCount: 8 };
   if (c) body.locationBias = { circle: { center: { latitude: c[0], longitude: c[1] }, radius: 8000 } };
   // 鍵は「trip-map/ のページからだけ」に絞ってある。Safari などは別のサイトへはふつう「takuma181ww-art.github.io/」までしか
@@ -1803,6 +1819,7 @@ async function findPlacesGoogle(q, c) {
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
       'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.addressComponents' } });
   if (!res.ok) throw new Error('places ' + res.status);
+  placesCount(why);
   return ((await res.json()).places || []).map(r => {
     const cc = (r.addressComponents || []).find(a => (a.types || []).includes('country'))?.shortText?.toLowerCase() || 'jp';
     return { name: r.displayName?.text || q, addr: String(r.formattedAddress || '').replace(/^日本、\s*(〒\d{3}-\d{4}\s*)?/, ''),
@@ -1818,6 +1835,7 @@ async function findNearbyGoogle(c) {
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY,
       'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.location,places.addressComponents' } });
   if (!res.ok) throw new Error('nearby ' + res.status);
+  placesCount('here');
   return ((await res.json()).places || []).map(r => {
     const cc = (r.addressComponents || []).find(a => (a.types || []).includes('country'))?.shortText?.toLowerCase() || 'jp';
     return { name: r.displayName?.text || '', addr: String(r.formattedAddress || '').replace(/^日本、\s*(〒\d{3}-\d{4}\s*)?/, ''),
@@ -1826,13 +1844,12 @@ async function findNearbyGoogle(c) {
 }
 async function findNearby() {
   if (!me || !PLACES_KEY) return [];
-  const ck = 'near|' + me.map(v => v.toFixed(4)).join(',');   // 同じ場所(約10m)では探し直さない
-  if (findPlaces.cache.has(ck)) return findPlaces.cache.get(ck);
-  const usedKey = 'places-used:' + todayStr(), used = +(store('localStorage', usedKey) || 0);
-  if (used >= PLACES_DAILY_MAX) return [];
-  store('localStorage', usedKey, String(used + 1));
-  const r = (await findNearbyGoogle(me)).sort((a, b) => meters({ lat: me[0], lng: me[1] }, a) - meters({ lat: me[0], lng: me[1] }, b));
-  findPlaces.cache.set(ck, r);
+  const c = me, byDist = list => list.sort((a, b) => meters({ lat: c[0], lng: c[1] }, a) - meters({ lat: c[0], lng: c[1] }, b));
+  const hit = placesCacheGet(NEAR_Q, c, 0.1);   // 同じ場所(100m 以内)では、開き直しても探し直さない
+  if (hit) return byDist([...hit]);
+  if (!placesLeft()) return [];
+  const r = byDist(await findNearbyGoogle(c));
+  placesCachePut(NEAR_Q, c, r);
   return r;
 }
 let openHere = null;   // 「今ここ」から、今いるお店を記録するシートを開く(setupDailyAdd で入れる)
@@ -1862,13 +1879,20 @@ async function findPlaces(q0, opt = {}) {
     if (strict) return list.filter(r => km(r) <= PLACE_NEAR_KM);
     return list.some(r => km(r) <= PLACE_FAR_KM) ? list.filter(r => km(r) <= PLACE_FAR_KM) : list;
   };
-  // 同じ言葉・同じあたり(約1km)は、その日のうちは探し直さない(ページを読み直しても。Google の回数の節約)
-  const ck = q + '|' + (c0 ? c0.map(v => v.toFixed(2)).join(',') : '');
-  if (findPlaces.cache.has(ck)) return near([...findPlaces.cache.get(ck)]);
-  const usedKey = 'places-used:' + todayStr(), used = +(store('localStorage', usedKey) || 0);
-  if (PLACES_KEY && used < PLACES_DAILY_MAX) {
-    store('localStorage', usedKey, String(used + 1));
-    try { const r = await findPlacesGoogle(q, c0); placesCachePut(ck, r); return near([...r]); } catch (e) { /* 下の OpenStreetMap で探す */ }
+  // 同じ言葉で、前に探した所から5km 以内なら探し直さない(30日まで。ページを読み直しても・次の日も。Google の回数の節約)
+  const hit = placesCacheGet(q, c0);
+  if (hit) return near([...hit]);
+  if (placesLeft()) {
+    try {
+      // 同じ言葉を同時に探している時は、その答えを待って使う(1回だけ数える)
+      const pk = q + '|' + (c0 ? c0.map(v => v.toFixed(2)).join(',') : '');
+      let pr = findPlaces.pending.get(pk);
+      if (!pr) {
+        pr = findPlacesGoogle(q, c0, opt.why || 'search').then(r => { placesCachePut(q, c0, r); return r; }).finally(() => findPlaces.pending.delete(pk));
+        findPlaces.pending.set(pk, pr);
+      }
+      return near([...await pr]);
+    } catch (e) { /* 下の OpenStreetMap で探す */ }
   } else if (PLACES_KEY && !findPlaces.told) {
     // 歯止めに届いた日は、その日だけ無料の地図で探す(足りない日が続くなら、月の枠に変える相談を)
     findPlaces.told = true;
@@ -1894,19 +1918,33 @@ async function findPlaces(q0, opt = {}) {
     kr: (r.address?.country_code === 'kr' && (r.namedetails?.['name:ko'] || r.namedetails?.name)) || undefined
   })));
 }
-// Google で探した結果は、その日のうちはこの端末に覚える(日常の画面はよく読み直すので、毎回探すと1日の歯止めにすぐ届いていた)
-const PLACES_CACHE_KEY = 'places-cache';
+// Google で探した結果は、この端末に30日まで覚える(日常の画面はよく読み直すので、毎回探すと1日の歯止めにすぐ届いていた)。
+// 2026-12-05 前は「言葉+今いる所の約1km四方」で覚えていて、少し動く・家が四方の境目だと同じ言葉を探し直していた
+// → 言葉ごとに、探した中心からの距離(5km 以内)で使い回す。中身: [{ q, c: [緯度, 経度] か null, t: 探した時刻, r: 結果 }]
+const PLACES_CACHE_KEY = 'places-cache2', PLACES_CACHE_DAYS = 30, PLACES_CACHE_KM = 5, PLACES_CACHE_MAX = 200, NEAR_Q = '(今ここ)';
 findPlaces.cache = (() => {
+  try { localStorage.removeItem('places-cache'); } catch (e) {}   // 前の版の控え
   try {
-    const o = JSON.parse(store('localStorage', PLACES_CACHE_KEY) || 'null');
-    if (o && o.day === todayStr()) return new Map(o.list);
+    const a = JSON.parse(store('localStorage', PLACES_CACHE_KEY) || '[]'), old = Date.now() - PLACES_CACHE_DAYS * 864e5;
+    if (Array.isArray(a)) return a.filter(o => o && o.q && o.t > old && Array.isArray(o.r));
   } catch (e) {}
-  return new Map();
+  return [];
 })();
-function placesCachePut(ck, r) {
-  findPlaces.cache.set(ck, r);
-  const list = [...findPlaces.cache].filter(([k]) => !k.startsWith('near|')).slice(-120);
-  store('localStorage', PLACES_CACHE_KEY, JSON.stringify({ day: todayStr(), list }));
+findPlaces.pending = new Map();
+function placesCacheGet(q, c, km = PLACES_CACHE_KM) {
+  let best = null, bestD = Infinity;
+  for (const o of findPlaces.cache) {
+    if (o.q !== q || !o.c !== !c) continue;
+    const d = c ? meters({ lat: c[0], lng: c[1] }, { lat: o.c[0], lng: o.c[1] }) : 0;
+    if (d <= km * 1000 && d < bestD) { best = o; bestD = d; }
+  }
+  return best ? best.r : null;
+}
+function placesCachePut(q, c, r) {
+  findPlaces.cache.push({ q, c: c ? [+(+c[0]).toFixed(4), +(+c[1]).toFixed(4)] : null, t: Date.now(), r });
+  findPlaces.cache = findPlaces.cache.slice(-PLACES_CACHE_MAX);
+  try { localStorage.setItem(PLACES_CACHE_KEY, JSON.stringify(findPlaces.cache)); }
+  catch (e) { findPlaces.cache = findPlaces.cache.slice(-50); store('localStorage', PLACES_CACHE_KEY, JSON.stringify(findPlaces.cache)); }   // 入りきらない時は新しい50件だけ
 }
 function setupDailyAdd() {
   const f = $('#dailyAdd'), sheet = $('#findSheet');
@@ -2456,44 +2494,50 @@ async function nominatim1(q) {
   const r = await (await fetch('https://nominatim.openstreetmap.org/search?' + p)).json();
   return r[0] ? [+r[0].lat, +r[0].lon] : null;
 }
-// 1日に Google で探す回数の歯止めを数える(超えていたら false)
-function placesBudget() {
-  const usedKey = 'places-used:' + todayStr(), used = +(store('localStorage', usedKey) || 0);
-  if (!PLACES_KEY || used >= PLACES_DAILY_MAX) return false;
-  store('localStorage', usedKey, String(used + 1));
-  return true;
-}
 // 戻り値 [緯度, 経度, おおよそか]。見つからなければ null
-async function geocode(loc) {
-  let cache = {};
-  try { cache = JSON.parse(localStorage.getItem(GEO_KEY) || '{}') || {}; } catch (e) {}
-  const c = cache[loc];
+// why: 'addr'(予定の住所)・'hist'(前に行った所の住所)。前に行った所は数が多いので、無料の地図で先に探し、
+// 見つからない時だけ Google で探す(2026-12-05 Takuさん「60回は多すぎる」)
+// 同じ住所を同時に探している時は、その答えを待って使う(2つのカードが同じ前に行った所を同時に探して、2回数えていた)
+function geocode(loc, why = 'addr') {
+  const p = geocode.pending.get(loc);
+  if (p) return p;
+  const q = geocode1(loc, why).finally(() => geocode.pending.delete(loc));
+  geocode.pending.set(loc, q);
+  return q;
+}
+geocode.pending = new Map();
+async function geocode1(loc, why) {
+  const readCache = () => { try { return JSON.parse(localStorage.getItem(GEO_KEY) || '{}') || {}; } catch (e) { return {}; } };
+  const c = readCache()[loc];
   if (Array.isArray(c)) return c;
   if (c && c.miss && Date.now() - c.miss < GEO_MISS_RETRY) return null;   // 前の版の null(見つからなかった)は探し直す
-  const { text, name, addr } = splitPlace(loc);
-  let hit = null;
-  // 1) Google の場所の検索(お店の名前つきでも見つかる。住所の近くのものだけ使う)
-  if (placesBudget()) {
-    try {
-      const r = (await findPlacesGoogle(text, searchCenter()))[0];
-      if (r) hit = [r.lat, r.lng, false];
-    } catch (e) {}
-  }
-  // 2) 無料の地図: 住所そのまま → 丁目まで → 町の名前まで → 市区まで(下ほどおおよそ)
-  if (!hit) {
-    const a = addr || text;
-    const tries = [[text, false], [a, false],
-      [a.replace(/(\d+)丁目\s*\d+(-\d+)*\s*$/, '$1丁目').replace(/(\d+)-\d+(-\d+)?\s*$/, '$1丁目'), true],
-      [a.replace(/[\d-]+(丁目)?[\d-]*\s*$/, ''), true],
-      [(a.match(/^.*?(?:市.+?区|市|区|郡.+?[町村]|町|村)/) || [''])[0], true]];
-    const seen = new Set();
+  const { text, addr } = splitPlace(loc);
+  // Google の場所の検索(お店の名前つきでも見つかる。住所の近くのものだけ使う)
+  const google = async () => {
+    if (!placesLeft()) return null;
+    try { const r = (await findPlacesGoogle(text, searchCenter(), why))[0]; return r ? [r.lat, r.lng, false] : null; } catch (e) { return null; }
+  };
+  // 無料の地図: 住所そのまま → 丁目まで → 町の名前まで → 市区まで(下ほどおおよそ)。exact だけの時は、おおよそのものは探さない
+  const a = addr || text;
+  const tries = [[text, false], [a, false],
+    [a.replace(/(\d+)丁目\s*\d+(-\d+)*\s*$/, '$1丁目').replace(/(\d+)-\d+(-\d+)?\s*$/, '$1丁目'), true],
+    [a.replace(/[\d-]+(丁目)?[\d-]*\s*$/, ''), true],
+    [(a.match(/^.*?(?:市.+?区|市|区|郡.+?[町村]|町|村)/) || [''])[0], true]];
+  const seen = new Set();
+  const osm = async exactOnly => {
     for (const [q, approx] of tries) {
-      if (!q || q.length < 4 || seen.has(q)) continue;
+      if (!q || q.length < 4 || seen.has(q) || (exactOnly && approx)) continue;
       seen.add(q);
-      try { const g = await nominatim1(q); if (g) { hit = [g[0], g[1], approx]; break; } } catch (e) {}
+      try { const g = await nominatim1(q); if (g) return [g[0], g[1], approx]; } catch (e) {}
       await sleep(1000);   // 無料の地図は1秒に1回まで
     }
-  }
+    return null;
+  };
+  const hit = why === 'hist'
+    ? (await osm(true)) || (await google()) || (await osm(false))
+    : (await google()) || (await osm(false));
+  // 書く前に読み直す(ほかの探しものと同時に動いても、覚えた分を消さない)
+  const cache = readCache();
   cache[loc] = hit || { miss: Date.now() };
   try { localStorage.setItem(GEO_KEY, JSON.stringify(cache)); } catch (e) {}
   return hit;
@@ -2640,7 +2684,7 @@ async function histPlaces(name, ctx = {}) {
   }
   const out = [];
   for (const o of [...by.values()].sort((a, b) => b.v - a.v).slice(0, 6)) {
-    const p = o.p, ll = p.lat != null ? [p.lat, p.lng] : await geocode(p.l);
+    const p = o.p, ll = p.lat != null ? [p.lat, p.lng] : await geocode(p.l, 'hist');
     if (!ll) continue;
     const r = { lat: ll[0], lng: ll[1] };
     if (c0 && meters({ lat: c0[0], lng: c0[1] }, r) / 1000 > PLACE_FAR_KM) continue;
@@ -2672,12 +2716,12 @@ async function placeCands(it) {
   if (checksPlace(it) && !far) return out.filter(r => meters(r, it) > 150);   // 印はある: 別の場所の「前に行った所」だけ
   if (it.googleQuery && !far) {
     const s = splitPlace(it.googleQuery);
-    try { add((await findPlaces(s.text)).slice(0, 2).map(r => ({ ...r, fromText: true }))); } catch (e) {}
+    try { add((await findPlaces(s.text, { why: 'cand' })).slice(0, 2).map(r => ({ ...r, fromText: true }))); } catch (e) {}
     if (!out.some(r => r.fromText)) { const g = await geocode(it.googleQuery); if (g) add([{ name: s.name || s.text, addr: s.addr, lat: g[0], lng: g[1], country: 'jp', kind: g[2] ? '住所のあたり' : '', fromText: true }]); }
-    if (s.name && !out.some(r => r.fromText)) { try { add((await findPlaces(s.name, { near: true })).slice(0, 2)); } catch (e) {} }
+    if (s.name && !out.some(r => r.fromText)) { try { add((await findPlaces(s.name, { near: true, why: 'cand' })).slice(0, 2)); } catch (e) {} }
   }
-  if (out.length < 4) { try { add((await findPlaces(it.name, { near: true })).slice(0, 4)); } catch (e) {} }
-  if (!out.length) { try { add((await findPlaces(it.name)).slice(0, 4)); } catch (e) {} }   // 近く(30km)に無ければ 80km まで
+  if (out.length < 4) { try { add((await findPlaces(it.name, { near: true, why: 'cand' })).slice(0, 4)); } catch (e) {} }
+  if (!out.length) { try { add((await findPlaces(it.name, { why: 'cand' })).slice(0, 4)); } catch (e) {} }   // 近く(30km)に無ければ 80km まで
   return (far ? out.filter(r => meters(r, it) > 1000) : out).slice(0, 5);
 }
 const mdOf = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
@@ -3932,7 +3976,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-famlabel';
+const BUILD = '2026-12-05-places30d';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
