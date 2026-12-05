@@ -2487,10 +2487,11 @@ function plRowHtml(it, i) {
   }
   const vs = visitOf(it)?.s || '';   // done = 行けた・skip = 行けなかった
   const row = plRowInner(it, i, vs, badge, where, ask);
-  // 書けるカレンダーの予定だけ、左にスワイプで「削除」(行きたい場所・読むだけのカレンダーは出さない。2026-12-05)
+  // 書けるカレンダーの予定と行きたい場所は、左にスワイプで「削除」(読むだけのカレンダーは出さない。2026-12-05)
   return canSwipeDel(it) ? `<div class="pl-sw" data-plsw="${i}"><button type="button" class="pl-del" data-pldel="${i}" tabindex="-1">削除</button>${row}</div>` : row;
 }
-const canSwipeDel = it => !!(it?.gcal && it.canWrite && it.eventId);
+// 書けるカレンダーの予定と、この端末の行きたい場所(daily-plans)。読むだけのカレンダーは出さない(2026-12-05 Takuさん「行きたい場所にも」)
+const canSwipeDel = it => !!(it && (it.gcal ? it.canWrite && it.eventId : DAILY && it.id != null));
 function plRowInner(it, i, vs, badge, where, ask) {
   return `<div class="pl-row${plSel === i ? ' on' : ''}${vs ? ' fin ' + vs : ''}" data-plrow="${i}">${vs ? `<span class="pl-drag off" aria-hidden="true">${vs === 'done' ? '✓' : DAILY ? '⏸' : '✕'}</span>` : `<span class="pl-drag" data-drag="${i}" aria-label="ドラッグで並べかえ">≡</span>`}<div class="pl-time">${it.no ? `<span class="pl-no">${it.no}</span>` : ''}${it.time && !timeLabel(it) ? `<span class="pl-hm">${hm(it.time)}</span>` : it.no ? '' : '—'}</div>
     <div class="pl-main"><div class="pl-name">${badge}${esc(it.name)}</div>${where}${ask}</div></div>`;
@@ -2729,7 +2730,7 @@ async function moveItem(from, to) {
 // ・ゲストのいる予定・ファミリー(共有)の予定: 先に確かめの窓(戻せない)。消すと決めたらすぐ消す
 // ・5秒の間にアプリを閉じた・ページを離れた時は、安全な方として「消さない」(取りやめ。戻った時に知らせる)。
 //   「閉じる」でこの画面を閉じた時は、待っている分をその場で消す(消すつもりで押したものなので)
-// ・消すのは書けるカレンダーの予定だけ。行きたい場所(トラベルリスト)・読むだけのカレンダー(祝日など)は出さない
+// ・消すのは書けるカレンダーの予定と、この端末の行きたい場所(12/5 Takuさん)。読むだけのカレンダー(祝日など)は出さない
 const DEL_OPEN = 96, DEL_WAIT = 5000;
 const pendingDels = [];   // { it, timer, bar }
 function closeSwipes(except) {
@@ -2839,6 +2840,13 @@ function dropPending(p) {
   p.bar.remove();
 }
 async function reallyDelete(it) {
+  if (!it.gcal) {   // この端末の行きたい場所: 端末の記録から外す
+    const all = loadDaily(), day = data.date;
+    all[day] = (all[day] || []).filter(x => x.id !== it.id);
+    if (!all[day].length) delete all[day];
+    if (!saveDaily(all)) { toast(`「${it.name}」を消せませんでした`); if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); } }
+    return;
+  }
   try {
     // ゲストのいる自分の予定は、Google から取り消しを送る(アプリは iPhone のカレンダーが送る)
     const q = it.guests > 0 && it.host ? '?sendUpdates=all' : '';
@@ -3523,7 +3531,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-swipe-del';
+const BUILD = '2026-12-05-swipe-del2';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
