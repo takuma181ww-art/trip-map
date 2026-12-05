@@ -107,7 +107,12 @@ struct WxGallery: View {
         .environment(\.colorScheme, .dark)
         .navigationTitle("見た目の見本")
         .task {
-            if !sampleMode, let n = await WxFetch.load() { snap = n }
+            // 帯を出すのと同時に開くと1回目が取れないことがある。取れるまで数回やり直す
+            guard !sampleMode else { return }
+            for _ in 0..<4 {
+                if let n = await WxFetch.load() { snap = n; return }
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
     }
 }
