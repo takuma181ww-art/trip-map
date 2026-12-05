@@ -68,6 +68,10 @@ enum Notifier {
         var lines = evs.prefix(5).map(\.line)
         if evs.count > 5 { lines.append("ほか\(evs.count - 5)件") }
         c.body = evs.isEmpty ? empty : lines.joined(separator: "\n")
+        if day == "today" {
+            Shared.registerDefaults()
+            if Shared.d.bool(forKey: Shared.bandAuto) { c.body += "\n☀︎ 押すと天気の帯を出します" }
+        }
         c.sound = .default
         c.userInfo = ["day": day]
         let comps = JP.cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
@@ -96,6 +100,7 @@ enum Notifier {
     static func handle(_ task: BGAppRefreshTask) {
         let work = Task {
             await reschedule()
+            await BandController.refresh()   // 出ている帯の天気を取り直す
             task.setTaskCompleted(success: true)
         }
         task.expirationHandler = { work.cancel() }

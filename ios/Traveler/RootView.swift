@@ -10,7 +10,7 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            WebScreen()
+            if UserDefaults.standard.string(forKey: "wxGallery") == nil { WebScreen() } else { Spacer() }
             BottomBar(showSettings: $showSettings)
         }
         .onAppear { host.show(router.tab) }
@@ -33,6 +33,14 @@ struct RootView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(store)
+        }
+        // 写真を撮るため(起動の引数 -wxGallery sample|live・-wxBand start)
+        .fullScreenCover(isPresented: .constant(UserDefaults.standard.string(forKey: "wxGallery") != nil)) {
+            NavigationStack { WxGallery(sampleMode: UserDefaults.standard.string(forKey: "wxGallery") != "live") }
+                .preferredColorScheme(.dark)
+        }
+        .task {
+            if UserDefaults.standard.string(forKey: "wxBand") == "start" { await BandController.start() }
         }
     }
 }
