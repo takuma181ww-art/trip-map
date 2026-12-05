@@ -53,7 +53,7 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         throw Err.notFound
     }
 
-    private enum Err: Error { case notFound, readOnly }
+    private enum Err: Error { case notFound, readOnly, notRemoved }
 
     /// 祝日のカレンダーは、ページが見分けられるよう id に「#holiday@」を入れる
     private func webId(_ c: EKCalendar) -> String {
@@ -96,6 +96,7 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         guard let c = calendar(webId: calId),
               let from = q["timeMin"].flatMap(Self.parse), let to = q["timeMax"].flatMap(Self.parse), from < to else { return [] }
         let marks = Self.marks()
+        let watch = Self.delWatch()
         let pred = ek.predicateForEvents(withStart: from, end: to, calendars: [c])
         return ek.events(matching: pred).filter { $0.status != .canceled }.sorted { $0.startDate < $1.startDate }.map { e in
             let id = eventId(e)
@@ -115,6 +116,9 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             // 【時刻表】〜【/時刻表】の所だけは渡す(「次の便」を出すため。ほかの説明は渡さない。2026-12-04 Taku)
             if o["description"] == nil, let n = e.notes, let tt = Self.timetable(in: n) { o["description"] = tt }
             if let pp = marks[id] ?? marks[e.calendarItemIdentifier] { o["extendedProperties"] = ["private": pp] }
+            // 消したのに戻ってきた予定(Google が消すのを受けつけなかった)。ページが知らせる(2026-12-05)
+            if !e.hasRecurrenceRules, let x = e.calendarItemExternalIdentifier, let w = watch[x],
+               Date().timeIntervalSince1970 - w > 90 { o["travUndeleted"] = true }
             // ゲストのいる予定は、消す前に確かめるため「自分が主催か・ほかに何人いるか」だけ渡す(名前やメールは渡さない。2026-12-05)
             if let ps = e.attendees, !ps.isEmpty {
                 o["attendees"] = ps.map { ["self": $0.isCurrentUser, "organizer": $0.participantRole == .chair] }
@@ -220,10 +224,27 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         guard let e = find(id) else { return ["id": id] }   // もうない(ほかの所で消えた)= 消せたのと同じ
         guard e.calendar.allowsContentModifications else { throw Err.readOnly }
         store.quietReload()   // ページはもう隠している。読み直すと「元に戻す」を待つほかの予定が取りやめになる
+        let ext = e.hasRecurrenceRules ? nil : e.calendarItemExternalIdentifier
         try ek.remove(e, span: .thisEvent, commit: true)
+        // 本当に消えたか確かめる(消えていなければ、ページが「消せませんでした」と知らせて元に戻す)
+        if let ext, !ek.calendarItems(withExternalIdentifier: ext).isEmpty { throw Err.notRemoved }
         var all = Self.marks(); all[id] = nil
         UserDefaults.standard.set(all, forKey: Self.ppKey)
+        // Google へは iPhone のカレンダーが送る(ふつう数十秒)。あとで戻ってきたら知らせるよう、2日だけ覚える
+        if let ext {
+            var w = Self.delWatch(); w[ext] = Date().timeIntervalSince1970
+            UserDefaults.standard.set(w, forKey: Self.delKey)
+        }
+        ek.refreshSourcesIfNecessary()   // 早く Google とやりとりするよう促す
         return ["id": id]
+    }
+
+    // MARK: - 消した予定の見張り(この端末だけ・2日)
+
+    private static let delKey = "trav.deleted"
+    private static func delWatch() -> [String: Double] {
+        let now = Date().timeIntervalSince1970
+        return ((UserDefaults.standard.dictionary(forKey: delKey) as? [String: Double]) ?? [:]).filter { now - $0.value < 2 * 86400 }
     }
 
     // MARK: - 予定の印(この端末だけ)

@@ -94,6 +94,15 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     /// アプリを離れる時にページへ伝える(2026-12-05)。WKWebView の中では visibilitychange が届かず、
     /// 「元に戻す」を待っている予定が、離れている間に消えてしまうため。ページは待っている分を取りやめる(消さない)
     func pageHidden() { web.evaluateJavaScript("window.travHidden && window.travHidden()") }
+    func pageShown() { web.evaluateJavaScript("window.travShown && window.travShown()") }
+
+    /// iPhone のカレンダーが変わった時(2026-12-05)。ページに任せ、行き先さがしの途中などは閉じるまで読み直さない。
+    /// 古いページ(travCalChanged がない)は、前の通りすぐ読み直す
+    func calendarChanged() {
+        web.evaluateJavaScript("window.travCalChanged ? (window.travCalChanged(), 1) : 0") { [weak self] r, _ in
+            if (r as? NSNumber)?.intValue != 1 { self?.web.reload() }
+        }
+    }
 
     @objc private func reload(_ rc: UIRefreshControl) {
         web.reload()

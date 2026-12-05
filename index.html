@@ -1204,6 +1204,7 @@ function startWatch() {
   watching = true;
   navigator.geolocation.watchPosition(pos => {
     me = [pos.coords.latitude, pos.coords.longitude];
+    store('localStorage', LAST_ME_KEY, me.map(v => v.toFixed(3)).join(','));   // 位置がまだ取れない時の探す中心(この端末の中だけ)
     const acc = Math.min(pos.coords.accuracy || 0, 500);
     if (!meMarker) {
       meCircle = L.circle(me, { radius: acc, color: '#1a73e8', weight: 1, opacity: .4, fillOpacity: .12, interactive: false }).addTo(map);
@@ -1804,40 +1805,78 @@ async function findNearby() {
   return r;
 }
 let openHere = null;   // 「今ここ」から、今いるお店を記録するシートを開く(setupDailyAdd で入れる)
-async function findPlaces(q) {
+// 探す中心: 今いる所 → (日常は)この端末で最後にいた所 → 地図の真ん中
+// (2026-12-05 Takuさん「歯医者🦷」の候補が富山・ホーチミンになった。位置がまだ取れない間・Google が使えない時に、遠くの同じ名前が出ていた)
+const LAST_ME_KEY = 'last-me';
+const PLACE_NEAR_KM = 30;   // 予定の名前から出す候補(カード・大きな画面)は、ここまでの近さだけ
+const PLACE_FAR_KM = 80;    // 自分で入れて探した時も、近くに1つでもあれば遠いものは出さない(近くに何もなければ、遠くの名前の場所を出す)
+function searchCenter() {
+  if (me) return me;
+  const last = DAILY && String(store('localStorage', LAST_ME_KEY) || '').split(',').map(Number);
+  if (last && last.length === 2 && last.every(Number.isFinite)) return last;
+  return map && map.getCenter ? [map.getCenter().lat, map.getCenter().lng] : null;
+}
+// 予定の名前の絵文字・記号は外して探す(「歯医者🦷」→「歯医者」)
+const cleanQuery = q => String(q).replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}]/gu, ' ').replace(/\s+/g, ' ').trim() || String(q).trim();
+// opt.near: 予定の名前から自動で出す候補(近くだけ)
+async function findPlaces(q0, opt = {}) {
   // 「35.68, 139.76」のように座標を貼った時はそのまま使う
-  const ll = q.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-  if (ll) return [{ name: q.replace(ll[0], '').trim() || '指定した場所', addr: `${ll[1]}, ${ll[2]}`, lat: +ll[1], lng: +ll[2], country: 'jp' }];
-  const c0 = me || (map && map.getCenter && [map.getCenter().lat, map.getCenter().lng]);
-  const near = list => c0 ? list.sort((a, b) => meters({ lat: c0[0], lng: c0[1] }, a) - meters({ lat: c0[0], lng: c0[1] }, b)) : list;
-  // 同じ言葉はこの画面を開いている間は探し直さない(カードと大きな画面で同じ候補を使う・Google の回数の節約)
+  const ll = q0.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+  if (ll) return [{ name: q0.replace(ll[0], '').trim() || '指定した場所', addr: `${ll[1]}, ${ll[2]}`, lat: +ll[1], lng: +ll[2], country: 'jp' }];
+  const q = cleanQuery(q0), c0 = searchCenter(), strict = !!opt.near && DAILY;
+  const km = r => c0 ? meters({ lat: c0[0], lng: c0[1] }, r) / 1000 : 0;
+  const near = list => {
+    list = c0 ? list.sort((a, b) => km(a) - km(b)) : list;
+    if (!c0) return list;
+    if (strict) return list.filter(r => km(r) <= PLACE_NEAR_KM);
+    return list.some(r => km(r) <= PLACE_FAR_KM) ? list.filter(r => km(r) <= PLACE_FAR_KM) : list;
+  };
+  // 同じ言葉・同じあたり(約1km)は、その日のうちは探し直さない(ページを読み直しても。Google の回数の節約)
   const ck = q + '|' + (c0 ? c0.map(v => v.toFixed(2)).join(',') : '');
-  if (findPlaces.cache.has(ck)) return findPlaces.cache.get(ck);
+  if (findPlaces.cache.has(ck)) return near([...findPlaces.cache.get(ck)]);
   const usedKey = 'places-used:' + todayStr(), used = +(store('localStorage', usedKey) || 0);
   if (PLACES_KEY && used < PLACES_DAILY_MAX) {
     store('localStorage', usedKey, String(used + 1));
-    try { const r = near(await findPlacesGoogle(q, c0)); findPlaces.cache.set(ck, r); return r; } catch (e) { /* 下の OpenStreetMap で探す */ }
+    try { const r = await findPlacesGoogle(q, c0); placesCachePut(ck, r); return near([...r]); } catch (e) { /* 下の OpenStreetMap で探す */ }
   } else if (PLACES_KEY && !findPlaces.told) {
     // 歯止めに届いた日は、その日だけ無料の地図で探す(足りない日が続くなら、月の枠に変える相談を)
     findPlaces.told = true;
     toast(`今日の Google の検索が ${PLACES_DAILY_MAX}回に届いたので、無料の地図で探しています`);
   }
-  const p = new URLSearchParams({ q, format: 'jsonv2', limit: '8', 'accept-language': 'ja', addressdetails: '1', namedetails: '1' });
-  const c = me || (map && map.getCenter && [map.getCenter().lat, map.getCenter().lng]);
-  if (c) p.set('viewbox', [c[1] - .3, c[0] + .3, c[1] + .3, c[0] - .3].join(','));
-  const res = await fetch('https://nominatim.openstreetmap.org/search?' + p);
-  if (!res.ok) throw new Error('search');
-  const list = (await res.json()).filter((r, k, a) =>   // 同じ名前ですぐ近く(100m)の重なりは1つに
-    a.findIndex(o => o.name === r.name && meters({ lat: +o.lat, lng: +o.lon }, { lat: +r.lat, lng: +r.lon }) < 100) === k);
-  return list.map(r => ({
+  // 無料の地図: まず中心のまわり(約30km)だけで探す。自分で入れた言葉で、まわりに何もない時だけ広げる
+  const osm = async bounded => {
+    const p = new URLSearchParams({ q, format: 'jsonv2', limit: '8', 'accept-language': 'ja', addressdetails: '1', namedetails: '1' });
+    if (c0) p.set('viewbox', [c0[1] - .3, c0[0] + .3, c0[1] + .3, c0[0] - .3].join(','));
+    if (c0 && bounded) p.set('bounded', '1');
+    const res = await fetch('https://nominatim.openstreetmap.org/search?' + p);
+    if (!res.ok) throw new Error('search');
+    return (await res.json()).filter((r, k, a) =>   // 同じ名前ですぐ近く(100m)の重なりは1つに
+      a.findIndex(o => o.name === r.name && meters({ lat: +o.lat, lng: +o.lon }, { lat: +r.lat, lng: +r.lon }) < 100) === k);
+  };
+  let list = await osm(true);
+  if (!list.length && !strict && c0) list = await osm(false);
+  return near(list.map(r => ({
     name: r.name || String(r.display_name).split(',')[0],
     addr: String(r.display_name).split(',').slice(1, 5).join(',').trim(),
     lat: +r.lat, lng: +r.lon, country: (r.address?.country_code || 'jp').toLowerCase(),
     // 韓国は NAVER で探す時に韓国語の名前を使う
     kr: (r.address?.country_code === 'kr' && (r.namedetails?.['name:ko'] || r.namedetails?.name)) || undefined
-  })).sort((a, b) => me ? meters({ lat: me[0], lng: me[1] }, a) - meters({ lat: me[0], lng: me[1] }, b) : 0);
+  })));
 }
-findPlaces.cache = new Map();
+// Google で探した結果は、その日のうちはこの端末に覚える(日常の画面はよく読み直すので、毎回探すと1日の歯止めにすぐ届いていた)
+const PLACES_CACHE_KEY = 'places-cache';
+findPlaces.cache = (() => {
+  try {
+    const o = JSON.parse(store('localStorage', PLACES_CACHE_KEY) || 'null');
+    if (o && o.day === todayStr()) return new Map(o.list);
+  } catch (e) {}
+  return new Map();
+})();
+function placesCachePut(ck, r) {
+  findPlaces.cache.set(ck, r);
+  const list = [...findPlaces.cache].filter(([k]) => !k.startsWith('near|')).slice(-120);
+  store('localStorage', PLACES_CACHE_KEY, JSON.stringify({ day: todayStr(), list }));
+}
 function setupDailyAdd() {
   const f = $('#dailyAdd'), sheet = $('#findSheet');
   let found = [];
@@ -1856,7 +1895,8 @@ function setupDailyAdd() {
     const q = $('#dQuery').value.trim();
     if (!q) { $('#dQuery').focus(); return; }
     $('#dQuery').blur();
-    const assign = sheet.dataset.assign != null ? items[+sheet.dataset.assign] : null;
+    const ai = assignIdx(sheet.dataset.assign), assign = ai != null ? items[ai] : null;
+    if (assign) saveAssign('sheet', assign, q);
     sheet.classList.toggle('assign', !!assign);
     $('#dQuery2').value = q;
     const here = !assign && sheet.dataset.here != null;
@@ -1881,7 +1921,14 @@ function setupDailyAdd() {
     if (li.dataset.g) { window.open(e.currentTarget.dataset.g, '_blank', 'noopener'); return; }
     if (li.dataset.k == null) return;
     const k = +li.dataset.k;
-    if (sheet.dataset.assign != null && k >= 0) { setEventPlace(+sheet.dataset.assign, found[k]); return; }
+    // 行き先を決める途中なら、元の予定の場所にする(新しい予定は作らない。2026-12-05 Takuさん)
+    if (sheet.dataset.assign != null && k >= 0) {
+      const ai = assignIdx(sheet.dataset.assign);
+      if (ai == null) { toast('元の予定が見つかりませんでした。カードの「ほかを探す」からもう一度選んでください'); return; }
+      saveAssign(null);
+      setEventPlace(ai, found[k]);
+      return;
+    }
     const entry = k < 0 ? { name: e.currentTarget.dataset.q } : found[k];
     // 今いるお店の記録は、足すのと同時に「行けた」の印を付ける
     if (sheet.dataset.here != null && k >= 0) { const v = loadVisits(); v[visitId(data.date, entry)] = { s: 'done', t: toHM(nowMin()), auto: false }; saveVisits(v); }
@@ -1912,7 +1959,8 @@ function setupDailyAdd() {
     f.requestSubmit();
   });
   sheet.addEventListener('click', e => {
-    if (e.target.id === 'findSheet' || e.target.closest('button')?.dataset.act === 'close') { sheet.hidden = true; delete sheet.dataset.assign; delete sheet.dataset.here; sheet.classList.remove('assign'); }
+    if (e.target.id === 'findSheet' || e.target.closest('button')?.dataset.act === 'close') { sheet.hidden = true; delete sheet.dataset.assign; delete sheet.dataset.here; sheet.classList.remove('assign'); saveAssign(null);
+      if (calChangedWhileBusy && $('#planner').hidden) { calChangedWhileBusy = false; location.reload(); } }
   });
 }
 // ---- ストック(TakuVLOG トラベルリストの写し。2026-11-22) ----
@@ -2343,6 +2391,7 @@ async function gcalDay(date) {
     it.host = !e.attendees?.length || !!e.organizer?.self;
     it.shared = c.label === 'ファミリー' || !!c.shared;
     it.desc = e.description || '';
+    if (e.travUndeleted) it.undeleted = true;   // アプリ: 消したのに Google から戻ってきた
     // 行けた・保留を端末とカレンダーでそろえる: まだ書いていない端末の記録はカレンダーへ。書いたあとでカレンダーが変わっていたら(ほかの端末で押した)カレンダーに合わせる
     { const all = loadVisits(), vid = visitId(date, it), lv = all[vid], rv = pp.visit || '';
       if (lv && lv.p !== lv.s) pushVisit(it, date, lv);
@@ -2382,7 +2431,7 @@ async function fillAskPlaces() {
   for (const box of document.querySelectorAll('[data-ask]')) {
     const i = +box.dataset.ask, it = items[i], list = box.querySelector('.ask-list');
     let found = [];
-    try { found = (await findPlaces(it.name)).slice(0, 4); } catch (e) {}
+    try { found = (await findPlaces(it.name, { near: true })).slice(0, 4); } catch (e) {}
     box._found = found;
     list.innerHTML = found.length
       ? found.map((r, k) => `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${k ? '' : '<span class="badge">いちばん近い</span> '}<b>${esc(r.name)}</b><small>${esc([r.kind, r.addr].filter(Boolean).join('・'))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`).join('')
@@ -2439,7 +2488,7 @@ function bindAskPlaces() {
     } else if (a.dataset.askmore) {
       // 入力枠の検索シートを「この予定の行き先を決める」形で開く
       const i = +a.dataset.askmore;
-      delete $('#findSheet').dataset.here; $('#findSheet').dataset.assign = String(i);
+      delete $('#findSheet').dataset.here; $('#findSheet').dataset.assign = String(items[i].id);   // 並びが変わっても同じ予定を指すよう、番号でなく id で持つ
       $('#dQuery').value = items[i].name;
       $('#dailyAdd').requestSubmit();
     } else if (a.dataset.asknone && confirm(`「${items[+a.dataset.asknone].name}」は場所のない予定にしますか?(次から聞きません)`)) setEventNoPlace(+a.dataset.asknone);
@@ -2448,7 +2497,48 @@ function bindAskPlaces() {
 
 // ---- 1日の予定(大きな画面)(2026-11-19 Taku「カードを押すと大きく・候補を地図とリストで・1日の予定をまとめて組む」) ----
 // その日の予定を全部並べ、場所のない予定はその場で候補から決め、探した場所を続けて足せる。閉じると、いつもの画面を読み直す
-let plMap = null, plLayer = null, plFound = [], plCands = {}, plDirty = false, plSel = null, plAssign = null;
+let plMap = null, plLayer = null, plFound = [], plCands = {}, plDirty = false, plSel = null, plAssign = null;   // plAssign: 行き先を探している予定の id
+// 「名前を変えて探す」で行き先を決める途中の予定(2026-12-05 Takuさん: 選ぶと新しい予定になってしまった)。
+// 番号は並びが変わるとずれるので id で持つ。カレンダーが変わってページを読み直しても続けられるよう、この画面の間だけ覚えておく
+const ASSIGN_KEY = 'assign-pending', ASSIGN_TTL = 15 * 60000;
+function assignIdx(id) {
+  if (id == null) return null;
+  const k = items.findIndex(x => String(x.id) === String(id));
+  return k < 0 ? null : k;
+}
+function saveAssign(where, it, q) {
+  store('sessionStorage', ASSIGN_KEY, where ? JSON.stringify({ where, id: String(it.id), q: q || '', t: Date.now() }) : '');
+}
+// 読み直したあと、行き先さがしの途中だったら続きを出す
+function restoreAssign() {
+  let a = null;
+  try { a = JSON.parse(store('sessionStorage', ASSIGN_KEY) || 'null'); } catch (e) {}
+  if (!a || Date.now() - a.t > ASSIGN_TTL) { saveAssign(null); return false; }
+  const k = assignIdx(a.id);
+  if (k == null || !needsPlace(items[k])) { saveAssign(null); return false; }
+  if (a.where === 'pl') {
+    openPlanner(null);
+    plAssign = a.id;
+    $('#plQ').value = a.q || items[k].name;
+    if (a.q) setTimeout(() => $('#plAdd').requestSubmit(), 120);
+  } else {
+    const sheet = $('#findSheet');
+    delete sheet.dataset.here; sheet.dataset.assign = a.id;
+    $('#dQuery').value = a.q || items[k].name;
+    $('#dailyAdd').requestSubmit();
+  }
+  toast(`「${items[k].name}」の行き先さがしを続けます`);
+  return true;
+}
+// アプリから: iPhone のカレンダーが変わった(ほかの端末・Google から届いた)。
+// 前はアプリがすぐページを読み直していて、行き先さがしの途中が消え、続けて探すと新しい予定になっていた(12/5)。
+// 大きな画面・検索の窓・消す確かめを開いている時は、閉じるまで待つ
+let calChangedWhileBusy = false;
+window.travCalChanged = () => {
+  const busy = !$('#planner').hidden || !$('#findSheet').hidden || !$('#delSheet').hidden || pendingDels.length > 0;
+  if (busy) { calChangedWhileBusy = true; return; }
+  location.reload();
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LETTERS = 'ABCDEFGH';
 const distTxt = r => me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : '';
@@ -2472,6 +2562,8 @@ function openPlanner(focus = null) {
 async function closePlanner() {
   await flushPendingDels();   // 「元に戻す」を待っている分は、閉じる時にその場で消す(読み直しで取りやめにならないよう先に)
   $('#planner').hidden = true;
+  plAssign = null; saveAssign(null);
+  if (calChangedWhileBusy) { calChangedWhileBusy = false; plDirty = true; }   // 開いている間にカレンダーが変わった分も、ここで出す
   if (plDirty) location.href = dailyHref(data.date);   // 足した・決めたものをいつもの画面にも出す
 }
 function plRowHtml(it, i) {
@@ -2504,8 +2596,10 @@ function plFoundHtml() {
 }
 function renderPlanner(fit = true) {
   const note = $('#plAssignNote');
+  const ai = assignIdx(plAssign);
+  if (ai == null) plAssign = null;
   note.hidden = plAssign == null;
-  if (plAssign != null) note.textContent = `「${items[plAssign].name}」の行き先を探しています(見つかった場所を押すと決まります)`;
+  if (plAssign != null) note.textContent = `「${items[ai].name}」の行き先を探しています(見つかった場所を押すと決まります)`;
   $('#plFound').innerHTML = plFoundHtml();
   // これから行く予定を上に、済んだ予定(行けた・行けなかった)は下へ。どちらも元の順のまま(2026-11-22 Taku「済んだら下にスライドして、色分け」)
   const ord = cardOrder(), todo = ord.filter(i => !visitOf(items[i])), fin = ord.filter(i => visitOf(items[i]));   // これから → 保留 → 行けた
@@ -2521,7 +2615,7 @@ async function fillPlannerCands() {
   for (let t = 0; !me && t < 15; t++) await sleep(200);
   for (const [i, it] of items.entries()) {
     if (!needsPlace(it) || plCands[i] !== undefined) continue;
-    try { plCands[i] = (await findPlaces(it.name)).slice(0, 4); } catch (e) { plCands[i] = []; }
+    try { plCands[i] = (await findPlaces(it.name, { near: true })).slice(0, 4); } catch (e) { plCands[i] = []; }
     const row = document.querySelector(`[data-plrow="${i}"]`);
     if (row) (row.closest('.pl-sw') || row).outerHTML = plRowHtml(it, i);   // スワイプの外枠ごと描き直す
     drawPlannerMap(plSel === i || plSel == null);
@@ -2579,7 +2673,7 @@ let dropMarker = null;
 async function dropPin(ll) {
   dropMarker?.remove();
   dropMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="pin drop">📍</div>', iconSize: [30, 30], iconAnchor: [15, 28] }) }).addTo(plMap);
-  const sel = plAssign ?? plSel, it = sel != null ? items[sel] : null;
+  const sel = assignIdx(plAssign) ?? plSel, it = sel != null ? items[sel] : null;
   const fixable = it && (it.gcal || it.local || DAILY);
   const pop = L.popup({ closeButton: true, autoPan: true, offset: [0, -20] }).setLatLng(ll).setContent(
     `<div class="drop-pop"><b>この地点</b><small id="dropAddr">住所を調べています…</small>
@@ -2601,7 +2695,7 @@ async function dropPin(ll) {
     if (b.dataset.drop === 'fix') {
       place.name = it.name;
       plMap.closePopup();
-      if (await setEventPlace(sel, place, true)) { plDirty = true; plAssign = null; plFound = []; sortDay(items); plCands = {}; renderPlanner(false); }
+      if (await setEventPlace(sel, place, true)) { plDirty = true; plAssign = null; saveAssign(null); plFound = []; sortDay(items); plCands = {}; renderPlanner(false); }
     } else {
       const name = prompt('この地点の名前(例: 東高根森林公園 駐車場)', ($('#plQ').value.trim() ? $('#plQ').value.trim() + ' ' : '') + '駐車場');
       if (!name) return;
@@ -2728,8 +2822,9 @@ async function moveItem(from, to) {
 // ---- 左にスワイプで予定を消す(2026-12-05 Taku「iPhone のよくある形に」・消し方は B) ----
 // ・ふつうの予定: 確かめずにすぐ隠し、下に5秒「元に戻す」。5秒たってから本当に消す(続けて消しても1件ずつ戻せる)
 // ・ゲストのいる予定・ファミリー(共有)の予定: 先に確かめの窓(戻せない)。消すと決めたらすぐ消す
-// ・5秒の間にアプリを閉じた・ページを離れた時は、安全な方として「消さない」(取りやめ。戻った時に知らせる)。
-//   「閉じる」でこの画面を閉じた時は、待っている分をその場で消す(消すつもりで押したものなので)
+// ・5秒の間にアプリを閉じた・ページを離れた・この画面を閉じた時は、待っている分をその場で消す(消すつもりで押したものなので。
+//   12/5 までは「取りやめ」にしていたが、消してすぐ Google カレンダーを見に行くと消えていなかった)
+// ・消せなかった時は知らせて元に戻す。アプリでは、消したのに Google から戻ってきた予定も知らせる(travUndeleted)
 // ・消すのは書けるカレンダーの予定と、この端末の行きたい場所(12/5 Takuさん)。読むだけのカレンダー(祝日など)は出さない
 const DEL_OPEN = 96, DEL_WAIT = 5000;
 const pendingDels = [];   // { it, timer, bar }
@@ -2787,12 +2882,28 @@ function setupPlSwipe() {
     $('#delSheet').hidden = true;
     if (it) hideAndDelete(it, false);
   });
-  // 5秒の間にアプリを閉じた・ほかのアプリへ移った → 消さずに取りやめ(安全な方)
-  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelPendingDels('途中でアプリを閉じたので'); });
-  window.addEventListener('pagehide', () => cancelPendingDels('途中でページを離れたので'));
-  window.travHidden = () => cancelPendingDels('途中でアプリを閉じたので');   // アプリから呼ぶ(WKWebView には visibilitychange が来ないため)
-  const was = store('sessionStorage', 'del-cancelled');   // ページごと閉じた時の知らせは、次に開いた時に出す
-  if (was) { store('sessionStorage', 'del-cancelled', ''); setTimeout(() => toast(was), 800); }
+  // 5秒の間にアプリを閉じた・ほかのアプリへ移った・ページを読み直した → その場で消す(Google まで届ける)
+  // (2026-12-05 Takuさん: 消してすぐ Google カレンダーを見に行くと、前の「取りやめ」の決まりで消えていなかった。消すと決めて押したものは消す)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushPendingDels(); });
+  window.addEventListener('pagehide', () => flushPendingDels());
+  window.travHidden = () => { pageAway = true; flushPendingDels(); };   // アプリから呼ぶ(WKWebView には visibilitychange が来ないため)
+  window.travShown = () => { pageAway = false; showDelMsg(); };          // アプリに戻った時(アプリから呼ぶ)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pageAway = false; showDelMsg(); } });
+  setTimeout(showDelMsg, 800);   // 前のページで消せなかった知らせ(読み直しの途中など)
+}
+// 消せなかった知らせ: 見ている時はすぐ出す。アプリを離れている間なら、戻った時に出す(読み直しても残す)
+let pageAway = false;
+const DEL_MSG_KEY = 'del-msg';
+function delMsg(msg) {
+  const prev = store('sessionStorage', DEL_MSG_KEY);
+  store('sessionStorage', DEL_MSG_KEY, prev ? prev + '\n' + msg : msg);
+  if (!pageAway && !document.hidden) showDelMsg();
+}
+function showDelMsg() {
+  const m = store('sessionStorage', DEL_MSG_KEY);
+  if (!m) return;
+  store('sessionStorage', DEL_MSG_KEY, '');
+  alert(m);   // 大事な知らせなので、消えてしまう小さな知らせではなく、押すまで出したままにする
 }
 // 消す前の確かめが要るか。要る時は窓の文を返す
 function delWarn(it) {
@@ -2844,7 +2955,7 @@ async function reallyDelete(it) {
     const all = loadDaily(), day = data.date;
     all[day] = (all[day] || []).filter(x => x.id !== it.id);
     if (!all[day].length) delete all[day];
-    if (!saveDaily(all)) { toast(`「${it.name}」を消せませんでした`); if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); } }
+    if (!saveDaily(all)) { delMsg(`「${it.name}」を消せませんでした`); if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); } }
     return;
   }
   try {
@@ -2853,29 +2964,13 @@ async function reallyDelete(it) {
     await gapi(`calendars/${encodeURIComponent(it.calId)}/events/${encodeURIComponent(it.eventId)}${q}`, { method: 'DELETE' });
   } catch (err) {
     if (/gcal (404|410)/.test(err.message)) return;   // もうない(ほかの所で消えた)= 消せたのと同じ
-    toast(err.auth ? 'カレンダーとのつながりが切れたので、消せませんでした' : `「${it.name}」を消せませんでした`);
+    delMsg(err.auth ? `カレンダーとのつながりが切れたので、「${it.name}」を消せませんでした` : `「${it.name}」を消せませんでした。カレンダーに残っています`);
     if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); }
   }
 }
-// 待っている分をその場で消す(「閉じる」で画面を閉じた時)
+// 待っている分をその場で消す(画面を閉じた・アプリを離れた・ページを離れた時)
 function flushPendingDels() {
   return Promise.all(pendingDels.splice(0).map(p => { clearTimeout(p.timer); p.bar.remove(); return reallyDelete(p.it); }));
-}
-// 待っている分を取りやめる(アプリを閉じた時)。消さずに戻し、戻ってきた時に知らせる
-function cancelPendingDels(why) {
-  if (!pendingDels.length) return;
-  const names = pendingDels.map(p => p.it.name);
-  for (const p of pendingDels.splice(0)) { clearTimeout(p.timer); p.bar.remove(); items.push(p.it); }
-  sortDay(items); plCands = {};
-  if (!$('#planner').hidden) renderPlanner(false);
-  const msg = `${why}「${names.join('」「')}」は消していません`;
-  store('sessionStorage', 'del-cancelled', msg);
-  document.addEventListener('visibilitychange', function back() {
-    if (document.hidden) return;
-    document.removeEventListener('visibilitychange', back);
-    store('sessionStorage', 'del-cancelled', '');
-    toast(msg);
-  });
 }
 function setupPlanner() {
   setupPlDrag();
@@ -2886,6 +2981,7 @@ function setupPlanner() {
     const q = $('#plQ').value.trim();
     if (!q) return;
     $('#plQ').blur();
+    { const ai = assignIdx(plAssign); if (ai != null) saveAssign('pl', items[ai], q); }
     $('#plFound').innerHTML = '<div class="pl-h">探しています…</div>';
     try { plFound = (await findPlaces(q)).slice(0, 8); } catch (err) { plFound = []; }
     if (!plFound.length) { $('#plFound').innerHTML = '<div class="pl-h">見つかりませんでした。名前や住所を変えて探してください</div>'; return; }
@@ -2908,16 +3004,20 @@ function setupPlanner() {
       const i = +b.dataset.plnone;
       if (confirm(`「${items[i].name}」は場所のない予定にしますか?(次から聞きません)`) && await setEventNoPlace(i, true)) { plDirty = true; renderPlanner(false); }
     } else if (b.dataset.plmore) {
-      plAssign = +b.dataset.plmore;
-      $('#plQ').value = items[plAssign].name;
+      const it = items[+b.dataset.plmore];
+      plAssign = String(it.id);
+      $('#plQ').value = it.name;
+      saveAssign('pl', it, '');
       plFound = [];
       renderPlanner(false);
       $('.pl-list').scrollTop = 0;
       $('#plQ').focus();
     } else if (b.dataset.pladd) {
       const r = plFound[+b.dataset.pladd];
-      if (plAssign != null) {
-        if (await setEventPlace(plAssign, r, true)) { plDirty = true; plAssign = null; plFound = []; $('#plQ').value = ''; sortDay(items); plCands = {}; renderPlanner(); }
+      if (plAssign != null) {   // 行き先を決める途中なら、元の予定の場所にする(新しい予定は作らない)
+        const ai = assignIdx(plAssign);
+        if (ai == null) { toast('元の予定が見つかりませんでした。「名前を変えて探す」からもう一度選んでください'); plAssign = null; saveAssign(null); renderPlanner(false); }
+        else if (await setEventPlace(ai, r, true)) { plDirty = true; plAssign = null; saveAssign(null); plFound = []; $('#plQ').value = ''; sortDay(items); plCands = {}; renderPlanner(); }
       } else {
         await addFromPlanner(r);
       }
@@ -3514,6 +3614,11 @@ async function main() {
   // 旅行の当日に開いたら、はじめから今の予定を出す
   const imported = DAILY && store('sessionStorage', 'daily-imported');
   if (imported) { store('sessionStorage', 'daily-imported', ''); setTimeout(() => toast(`カレンダーから ${imported} 件取り込みました`), 300); }
+  // 消したのに Google から戻ってきた予定(アプリが見つけて印を付ける)
+  const back = DAILY ? items.filter(it => it.undeleted) : [];
+  if (back.length) setTimeout(() => alert(`消した「${back.map(it => it.name).join('」「')}」が、Google カレンダーから消えていません。もう一度消すか、Google カレンダーで消してください。`), 600);
+  // 行き先さがしの途中で読み直した時は、その続きを出す
+  if (DAILY && restoreAssign()) return;
   // 日常で今足した場所は、そのカードを出す
   const added = store('sessionStorage', 'daily-focus');
   if (added) {
@@ -3531,7 +3636,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-swipe-del2';
+const BUILD = '2026-12-05-fix3';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

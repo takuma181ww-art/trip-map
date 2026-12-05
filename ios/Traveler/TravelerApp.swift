@@ -23,6 +23,7 @@ struct TravelerApp: App {
         .onChange(of: phase) { _, p in
             switch p {
             case .active:
+                WebHost.shared.pageShown()
                 Task {
                     await store.refresh()
                     await Notifier.reschedule()

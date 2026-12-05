@@ -24,8 +24,8 @@ struct RootView: View {
             let tomorrow = JP.cal.date(byAdding: .day, value: 1, to: Date())!
             host.open(.daily, date: Prefs.dayKey(tomorrow))
         }
-        // 予定を入れた・カレンダーの許可が変わった → ページを読み直す
-        .onChange(of: store.version) { _, _ in if host.web.url != nil { host.reloadPage() } }
+        // 予定を入れた・カレンダーが変わった → ページに知らせて読み直す(途中の作業があれば、ページが終わるまで待つ)
+        .onChange(of: store.version) { _, _ in if host.web.url != nil { host.calendarChanged() } }
         .onChange(of: router.tab) { _, t in if t == .daily { Notifier.markSeenToday() } }
         .sheet(isPresented: $router.showAdd) {
             AddEventView(initialText: router.addText)
