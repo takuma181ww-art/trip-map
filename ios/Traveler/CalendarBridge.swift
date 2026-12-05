@@ -3,6 +3,7 @@ import WebKit
 
 /// アプリの中のページ(地図とカード・月)へ、iPhone のカレンダーの予定を渡す(2026-12-03 Taku「日常に予定が出ない」)
 /// ページは Google カレンダーの API の形で読み書きするので、同じ形で答える(Google にはつながない)
+/// 2026-12-05: Google にログインしてあれば、ページは Google と直接やりとりし、ここは通行証(gauth)を渡すだけ。ログインしていない時の控え
 /// - 予定の説明欄は渡さない(画面に出さない決まり)。ただし 2020年はじめの「ストックの鍵」の予定(画面には出ない)と、【時刻表】の所だけは渡す
 /// - Google だけにある「予定の印」(位置・行けた など)は、この端末に覚える
 /// - 答えるのは自分のページ(takuma181ww-art.github.io/trip-map)だけ
@@ -21,6 +22,19 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         let method = (m["method"] as? String) ?? "GET"
         let body = (m["body"] as? String).flatMap { $0.data(using: .utf8) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
 
+        // Google と直接やりとりする時の通行証(2026-12-05)。iPhone のカレンダーの許可とは別なので、許可の確かめより前に答える
+        if path == "gauth" {
+            Task { replyHandler(await GoogleAuth.shared.state(), nil) }
+            return
+        }
+        if path == "glogin" {
+            Task { _ = await GoogleAuth.shared.login(); replyHandler(await GoogleAuth.shared.state(), nil) }
+            return
+        }
+        if path == "glogout" {
+            Task { await GoogleAuth.shared.logout(); replyHandler(true, nil) }
+            return
+        }
         if path == "connect" {
             Task { await store.requestAccess(); replyHandler(store.authorized, nil) }
             return

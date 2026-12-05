@@ -2270,6 +2270,20 @@ let gcalCals = [];   // [{ id, label, primary }]
 // アプリは下の gapi と同じ形(Google カレンダーの API)で答える。説明欄は渡ってこない
 const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.trav);
 const appAsk = msg => window.webkit.messageHandlers.trav.postMessage(msg);
+// 2026-12-05 Taku「Safari 版のように Google と直接」: アプリで Google にログインしてあれば、アプリから通行証をもらって Google と直接やりとりする
+// (iPhone のカレンダーを挟むと、消したのが残る・場所が入らない・奥さんの iPhone にファミリーが出ない)。
+// どちらでやりとりするかはページを開いた時に1回だけ決める(予定やカレンダーの id が両者でちがうため、途中で変えない)。
+// 古いアプリ・まだ登録がない・ログインしていない時は、今まで通り iPhone のカレンダー(appAsk)
+let appG = null, GDIRECT = false, APP_G_READY = false;   // appG = { v, exp, email }
+function appGoogle(path = 'gauth') {
+  if (!IN_APP) return Promise.resolve(null);
+  if (path === 'gauth' && appG && appG.exp > Date.now() + 60000) return Promise.resolve(appG);
+  return appAsk({ path }).then(r => {
+    APP_G_READY = !!(r && r.ready);
+    return (appG = r && r.token ? { v: r.token, exp: +r.exp || Date.now() + 3000e3, email: r.email || '' } : null);
+  }, () => (appG = null));
+}
+const appGFirst = appGoogle().then(g => (GDIRECT = !!g));
 function gcalToken() {
   if (IN_APP) return 'app';
   try { const t = JSON.parse(localStorage.getItem(GCAL_TOKEN_KEY) || 'null'); return t && t.exp > Date.now() + 60000 ? t.v : null; } catch (e) { return null; }
@@ -2285,6 +2299,7 @@ const GCAL_BACK = location.origin + location.pathname;   // 戻ってくる所(G
 // 許可や再ログインが要る時はエラーで戻ってくるので、その時だけ帯を出して押してもらう(2026-11-19 Taku「毎回聞かれる」)
 const GCAL_HINT_KEY = 'gcal-hint';   // つないだアカウント(メインのカレンダーの id = メールアドレス)。アカウント選びを省く
 function gcalConnect(silent = false) {
+  if (IN_APP && !silent && APP_G_READY) { appGLogin(); return; }
   if (IN_APP) { if (!silent) appAsk({ path: 'connect' }).then(ok => ok ? location.reload() : toast('iPhone の「設定 → アプリ → トラベラー → カレンダー」をフルアクセスにしてください'), () => {}); return; }
   if (!GOOGLE_CLIENT_ID) { toast('Google カレンダーの設定がまだです(Claude に頼んでください)'); return; }
   const state = (silent ? 's' : 'u') + Math.random().toString(36).slice(2);
@@ -2314,7 +2329,17 @@ function gcalCatchReturn() {
   location.replace(location.pathname + back);
   return true;
 }
+// アプリで Google にログインする(Safari の窓が開く)。通ったら開き直して Google 直結に
+function appGLogin() {
+  appGoogle('glogin').then(g => g ? location.reload() : toast('Google につなげませんでした(もう一度押してください)'));
+}
 function gcalDisconnect() {
+  if (IN_APP && GDIRECT) {
+    if (!confirm(`Google(${appG?.email || 'カレンダー'})とのつながりを切って、iPhone のカレンダーの予定を出す形に戻しますか?(カレンダーの予定は消えません)`)) return;
+    appAsk({ path: 'glogout' }).finally(() => location.reload());
+    return;
+  }
+  if (IN_APP && APP_G_READY) { appGLogin(); return; }
   if (IN_APP) { toast('iPhone のカレンダーの予定を出しています'); return; }
   if (!confirm('この端末で Google カレンダーとのつながりを切りますか?(カレンダーの予定は消えません)')) return;
   const t = gcalToken();
@@ -2323,14 +2348,15 @@ function gcalDisconnect() {
   location.reload();
 }
 async function gapi(path, opt = {}) {
-  if (IN_APP) {
+  if (IN_APP && !(await appGFirst)) {
     try { return await appAsk({ path, method: opt.method || 'GET', body: opt.body || '' }); }
     catch (e) { const m = String(e && e.message || e); throw Object.assign(new Error(m), { auth: /auth/.test(m) }); }
   }
-  const t = gcalToken();
+  const t = IN_APP ? (await appGoogle())?.v : gcalToken();
   if (!t) throw Object.assign(new Error('auth'), { auth: true });
   const res = await fetch('https://www.googleapis.com/calendar/v3/' + path, {
     ...opt, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+  if (res.status === 401 && IN_APP) { appG = null; throw Object.assign(new Error('auth'), { auth: true }); }   // 次はアプリに新しい通行証をもらう
   if (res.status === 401) { try { localStorage.setItem(GCAL_TOKEN_KEY, JSON.stringify({ v: '', exp: 0 })); } catch (e) {} throw Object.assign(new Error('auth'), { auth: true }); }
   if (!res.ok) throw new Error('gcal ' + res.status);
   return res.status === 204 ? null : res.json();
@@ -2340,7 +2366,7 @@ async function gcalCalendars() {
   const r = await gapi('users/me/calendarList?minAccessRole=reader');
   return (r.items || []).filter(c => !/#(holiday|contacts|weather)@/.test(c.id) && !c.hidden).map(c => ({
     id: c.id, primary: !!c.primary, canWrite: c.accessRole === 'owner' || c.accessRole === 'writer',
-    shared: !IN_APP && c.accessRole === 'writer',   // ほかの人のカレンダーを書ける(共有)。アプリでは見分けられないので名前(ファミリー)だけで見る
+    shared: (!IN_APP || GDIRECT) && c.accessRole === 'writer',   // ほかの人のカレンダーを書ける(共有)。アプリでは見分けられないので名前(ファミリー)だけで見る
     label: c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー')
   }));
 }
@@ -2422,7 +2448,8 @@ async function gcalDay(date) {
     const it = { id: 'g:' + e.id, gcal: true, cal: c.label, calId: c.id, link: e.htmlLink, name: e.summary || '(名前なし)',
                  time: e.start?.dateTime ? jstHM(e.start.dateTime) : '', end: e.end?.dateTime ? jstHM(e.end.dateTime) : undefined,
                  tt: parseTT(stripHtml(e.description)),
-                 memo: stripTT(stripHtml(e.description)).replace('(トラベラーで足した予定)', '').split('\n').map(s => s.replace(/^[・\-\s]+/, '').trim()).filter(s => s && !s.includes(VISIT_MARK)).join('。'),
+                 // アプリは今まで通り説明欄を画面に出さない(Google 直結になっても。予約番号・電話番号が入っているため)
+                 memo: IN_APP ? '' : stripTT(stripHtml(e.description)).replace('(トラベラーで足した予定)', '').split('\n').map(s => s.replace(/^[・\-\s]+/, '').trim()).filter(s => s && !s.includes(VISIT_MARK)).join('。'),
                  lat: null, lng: null, country: 'jp' };
     const pp = e.extendedProperties?.private || {};
     if (pp.arrive) it.arrive = pp.arrive;
@@ -3162,6 +3189,8 @@ async function gcalAdd(date, entry, calId, opt = {}) {
 }
 function gcalBarHtml(state) {
   if (!GOOGLE_CLIENT_ID) return '';
+  if (IN_APP && GDIRECT) return state === 'on' ? `📅 Google の ${gcalCals.map(c => esc(c.label)).join('・')} の予定を表示中 <small>(${esc(appG?.email || '')}・タップで切る)</small>` : '⚠️ Google の許可が切れました <small>(タップでつなぎ直す)</small>';
+  if (IN_APP && APP_G_READY) return '📅 iPhone のカレンダーの予定を表示中 <small>(タップで Google と直接つなぐ・消す・場所がすぐ届きます)</small>';
   if (IN_APP) return state === 'on' ? '📅 iPhone のカレンダーの予定を表示中' : '📅 iPhone のカレンダーを読めるようにする <small>(タップ)</small>';
   if (state === 'on') return `📅 ${gcalCals.map(c => esc(c.label)).join('・')} の予定を表示中 <small>(タップで切る)</small>`;
   if (gcalWas() && store('sessionStorage', 'gcal-err')) return '⚠️ Google の許可が切れて、カレンダーの予定を自動で読めません <small>(タップでつなぎ直す)</small>';
@@ -3219,6 +3248,7 @@ async function setupDaily() {
   setupPlanner();
   // Google カレンダーの予定を混ぜる(つないでいる時だけ)
   const bar = $('#gcalBar');
+  if (IN_APP) await appGFirst;   // Google 直結かどうかが決まってから
   if (GOOGLE_CLIENT_ID) {
     let on = false;
     // 前につないだ端末で切れていたら、開いた時に1回だけ見えないつなぎ直しをする(押さなくても予定が出るように)
@@ -3754,7 +3784,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-place4';
+const BUILD = '2026-12-05-gdirect';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
