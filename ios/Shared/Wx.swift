@@ -27,6 +27,18 @@ enum Shared {
         // 帯(ライブアクティビティ)を自動で出すのも、設定でオンにした端末だけ(2026-12-05)。前は最初からオンで、
         // アプリを開いただけで奥さんのロック画面に天気のカードと「許可しますか?」が出ていた
         d.register(defaults: [swapWhileBand: false, bandAuto: false])
+        migrate()
+    }
+
+    /// 移す時の決まり(1回だけ): 前の版で残った「入れかえ」「毎朝自動」のオンを、どの端末でもいったんオフに戻す。
+    /// 前の版では既定がオンだったので、本人がオンにしたのか区別できない。使う人は設定でもう一度オンにする(2026-12-05)
+    static let migratedKey = "wx.migrated"
+    static let migrateVersion = 1
+    static func migrate() {
+        guard d.integer(forKey: migratedKey) < migrateVersion else { return }
+        d.set(false, forKey: swapWhileBand)
+        d.set(false, forKey: bandAuto)
+        d.set(migrateVersion, forKey: migratedKey)
     }
 
     static var bandShowing: Bool {
