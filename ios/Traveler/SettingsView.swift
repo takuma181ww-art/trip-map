@@ -54,6 +54,7 @@ struct SettingsView: View {
                         Text("名前に「ファミリー」が入ったもの").tag("")
                         ForEach(store.writableCalendars, id: \.calendarIdentifier) { Text($0.title).tag($0.calendarIdentifier) }
                     }
+                    if store.familyCalendar == nil { FamilyMissingNote() }
                 } header: {
                     Text("声で入れた予定の入れ先")
                 } footer: {

@@ -117,6 +117,7 @@ struct AddEventView: View {
                         }
                     }
                     .font(.title3)
+                    if store.familyCalendar == nil { FamilyMissingNote() }
                 }
             }
 
@@ -172,5 +173,44 @@ struct AddEventView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// 「ファミリー」が iPhone のカレンダーにない時の直し方(2026-12-05)。
+/// アプリは iPhone のカレンダー(EventKit)を読むので、Google の共有カレンダーは、Google の「同期するカレンダー」で
+/// チェックを入れないと iPhone に来ない(Safari 版は Google から直接読んでいたので見えていた)。
+/// アプリの中で Google にログインする形は Google がアプリ内の画面でのログインを止めているため使わず、iPhone 側をそろえる
+struct FamilyMissingNote: View {
+    @EnvironmentObject var store: CalendarStore
+    @State private var checking = false
+    static let syncURL = URL(string: "https://calendar.google.com/calendar/syncselect")!
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("「ファミリー」のカレンダーが、この iPhone に入っていません", systemImage: "exclamationmark.triangle.fill")
+                .font(.title3.bold()).foregroundStyle(.orange)
+            Text("直し方(1回だけ):\n① 下のボタンで Google の「同期するカレンダー」を開く(ふだんの Google のアカウントで)\n② 「ファミリー」にチェックを入れて「保存」\n③ このアプリに戻って「もう一度さがす」(出るまで数分かかることがあります)")
+                .font(.body).fixedSize(horizontal: false, vertical: true)
+            Button {
+                UIApplication.shared.open(Self.syncURL)
+            } label: {
+                Label("Google の同期の設定を開く", systemImage: "safari").font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+            Button {
+                checking = true
+                store.ek.refreshSourcesIfNecessary()
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    await store.refresh()
+                    checking = false
+                }
+            } label: {
+                Text(checking ? "さがしています…" : "もう一度さがす").font(.title3).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered).disabled(checking)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
     }
 }
