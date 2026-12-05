@@ -366,22 +366,6 @@
   }
   .badge.fam { color: #fff; background: #2f9e44; }
   .badge.prev { color: #fff; background: #7048e8; }
-  /* カードの場所名と住所(2026-12-05) */
-  .place-line { margin: 4px 0 2px; font-size: 15px; line-height: 1.4; color: var(--sub, #666); }
-  .place-line b { color: var(--text, #222); font-size: 16px; margin-right: 6px; }
-  .place-line span { display: inline; }
-  .place-line em { display: block; font-style: normal; font-weight: 700; color: #c92a2a; margin-top: 2px; }
-  .go.odd .go-label { color: #c92a2a; font-weight: 700; }
-  /* 場所を入れる前の確かめ(2026-12-05) */
-  .place-ok { position: fixed; inset: 0; z-index: 100000; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .place-ok-box { background: var(--card, #fff); color: var(--text, #222); border-radius: 18px; padding: 20px 18px 16px; width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
-  .place-ok-box .po-q { margin: 0 0 4px; font-size: 19px; font-weight: 800; }
-  .place-ok-box .po-h { margin: 0 0 12px; font-size: 14px; color: var(--sub, #666); }
-  .place-ok-box .po-name { display: block; font-size: 20px; line-height: 1.35; }
-  .place-ok-box .po-addr { display: block; margin-top: 4px; font-size: 15px; color: var(--sub, #666); line-height: 1.4; }
-  .place-ok-box .po-btns { display: flex; gap: 10px; margin-top: 18px; }
-  .place-ok-box .po-btns button { flex: 1; min-height: 50px; border-radius: 12px; border: 1px solid #ccc; background: #f2f2f2; color: inherit; font-size: 17px; font-weight: 700; }
-  .place-ok-box .po-btns .yes { background: var(--accent, #c2410c); border-color: transparent; color: #fff; }
   .badge.me { color: #fff; background: #1a73e8; }
   .badge.floor { color: #fff; background: var(--accent); font-size: 12px; }
   /* 行き先はこれですか?(行き先のないカレンダーの予定) */
@@ -486,8 +470,6 @@
   .drop-pop button[data-drop="fix"] { background: #f0eee9; color: #1d1d1f; }
   .found li { cursor: pointer; flex-direction: column; gap: 2px; }
   .found li b { font-size: 15px; }
-  .badge { white-space: nowrap; flex: none; }   /* 札が縦につぶれない(2026-12-05 探した一覧の「前に入れた所」) */
-  .sheet-wrap .found li > span.badge { align-self: flex-start; width: auto; }   /* 一覧では店名の上の行に(「行の頭の span は 1.4em」の決まりを受けない) */
   .found li small { color: var(--sub); font-size: 12px; line-height: 1.4; }
   .found li.plain b { color: var(--accent); }
   /* ストック(トラベルリストの写し) */
@@ -872,17 +854,6 @@ function floorOf(it) {
   const f = (a, b, c) => a || b ? `地下${a || b}階` : `${c}階`;
   return f(m[1], m[2], m[3]) + (m[4] || m[5] || m[6] ? '〜' + f(m[4], m[5], m[6]) : '');
 }
-// 入っている場所の名前と住所(2026-12-05 Takuさん「『ファミリー ランチ』しか出ず、どこが入ったか Google マップを開くまで分からない」)
-function placeLineHtml(it) {
-  let nm = '', ad = '';
-  if (it.googleQuery) { const s = splitPlace(it.googleQuery); nm = s.name || (s.addr ? '' : s.text); ad = s.addr; }
-  else if (it.addr) ad = it.addr;
-  if (nm && nm === it.name) nm = '';
-  if (!nm && !ad) return '';
-  const far = farKm(it);
-  return `<div class="place-line${far ? ' far' : ''}">📍 ${nm ? `<b>${esc(nm)}</b>` : ''}${ad ? `<span>${esc(ad)}</span>` : ''}` +
-    (far ? `<em>⚠️ ふだんいる所から約${far}km。場所が合っているか確かめてください</em>` : '') + '</div>';
-}
 function cardHtml(it, i) {
   if (it.type === 'move') {
     return `<article class="card move" role="listitem" data-i="${i}">
@@ -916,7 +887,6 @@ function cardHtml(it, i) {
         : DAILY || it.local ? `<button class="shift-btn" type="button" data-del="${i}">消す</button>` : shiftBtn(i, 'ここから再開')}
     </div>
     <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}</div>
-    ${placeLineHtml(it)}
     <div class="memo">${memoHtml(it.memo)}</div>
     ${ttHtml(it, i)}
     ${hasPlace || needsPlace(it) ? '' : '<div class="note">地図の印はありません</div>'}
@@ -935,7 +905,7 @@ function cardHtml(it, i) {
 const VISIT_KEY = 'trip-visits';
 const VISIT_NEAR_M = 150;
 function loadVisits() { try { return JSON.parse(localStorage.getItem(VISIT_KEY) || '{}') || {}; } catch (e) { return {}; } }
-function saveVisits(v) { try { localStorage.setItem(VISIT_KEY, JSON.stringify(v)); forgetPast(); } catch (e) {} }   // 前に行った所の控えも読み直す
+function saveVisits(v) { try { localStorage.setItem(VISIT_KEY, JSON.stringify(v)); localStorage.removeItem('past-places'); pastPlaces.list = null; } catch (e) {} }   // 前に行った所の控えも読み直す
 const visitId = (date, it) => date + '|' + it.name;
 const isPlace = it => it.type !== 'move' && it.lat != null;
 function visitOf(it, date = data.date) { return loadVisits()[visitId(date, it)]; }
@@ -1938,9 +1908,9 @@ function setupDailyAdd() {
     const ul = $('#foundList');
     ul.innerHTML = '<li><small>探しています…</small></li>';
     sheet.hidden = false;
-    try { found = await withHist(assign ? assign.name : q, await findPlaces(q), { date: data.date, time: assign?.time, id: assign?.eventId }); } catch (err) { found = []; }
+    try { found = await findPlaces(q); } catch (err) { found = []; }
     const g = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
-    ul.innerHTML = found.map((r, k) => `<li data-k="${k}">${r.prev ? candBadge(r, k, found) : ""}<b>${esc(r.name)}</b><small>${esc(r.addr)}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></li>`).join('') +
+    ul.innerHTML = found.map((r, k) => `<li data-k="${k}"><b>${esc(r.name)}</b><small>${esc(r.addr)}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></li>`).join('') +
       (found.length ? '' : `<li><small>地図の上では見つかりませんでした。${assign ? '名前や住所を変えて探すか、' : '下の「場所なしで足す」か、'}Google マップで探してください。</small></li>`) +
       `<li class="plain" data-k="-1"><b>＋ 場所なしで足す</b><small>「${esc(q)}」をメモとして足す(地図の印は付きません)</small></li>` +
       `<li class="plain" data-g="1"><b>Google マップで探す</b><small>見つからない時に。見つけたら座標(35.68, 139.76 の形)をコピーして上の欄に貼れます</small></li>`;
@@ -1956,19 +1926,11 @@ function setupDailyAdd() {
     if (sheet.dataset.assign != null && k >= 0) {
       const ai = assignIdx(sheet.dataset.assign);
       if (ai == null) { toast('元の予定が見つかりませんでした。カードの「ほかを探す」からもう一度選んでください'); return; }
-      setEventPlace(ai, found[k]).then(ok => { if (ok !== false) saveAssign(null); });   // やめた時は探している途中のまま
+      saveAssign(null);
+      setEventPlace(ai, found[k]);
       return;
     }
     const entry = k < 0 ? { name: e.currentTarget.dataset.q } : found[k];
-    if (k >= 0) {   // 見つけた場所を新しく足す・今いるお店を「行けた」で記録する時も、同じ確かめをはさむ
-      const here = sheet.dataset.here != null;
-      askPlaceOk(entry, here ? '「行けた」の印を付けて記録します' : `${dailyLabel(data.date)}の予定に足します`, here ? '記録する' : '入れる').then(ok => {
-        if (!ok) return;
-        if (here) { const v = loadVisits(); v[visitId(data.date, entry)] = { s: 'done', t: toHM(nowMin()), auto: false }; saveVisits(v); }
-        addDaily(entry);
-      });
-      return;
-    }
     // 今いるお店の記録は、足すのと同時に「行けた」の印を付ける
     if (sheet.dataset.here != null && k >= 0) { const v = loadVisits(); v[visitId(data.date, entry)] = { s: 'done', t: toHM(nowMin()), auto: false }; saveVisits(v); }
     addDaily(entry);
@@ -1986,7 +1948,7 @@ function setupDailyAdd() {
     try { found = await findNearby(); } catch (err) { found = []; }
     if (sheet.hidden || sheet.dataset.here == null) return;
     ul.dataset.q = ''; ul.dataset.g = `https://www.google.com/maps/search/?api=1&query=${me[0]},${me[1]}`;
-    ul.innerHTML = found.map((r, k) => `<li data-k="${k}">${r.prev ? candBadge(r, k, found) : ""}<b>${esc(r.name)}</b><small>${esc(r.addr)}・約${Math.round(meters({ lat: me[0], lng: me[1] }, r) / 10) * 10}m</small></li>`).join('') +
+    ul.innerHTML = found.map((r, k) => `<li data-k="${k}"><b>${esc(r.name)}</b><small>${esc(r.addr)}・約${Math.round(meters({ lat: me[0], lng: me[1] }, r) / 10) * 10}m</small></li>`).join('') +
       `<li><small>${found.length ? 'ここにない時は' : '近くのお店が見つかりませんでした。'}上の欄にお店の名前を入れて探してください(ビルの中は位置がずれることがあります)。</small></li>`;
   };
   // シートの中で名前を変えて探し直す(行き先を決める途中でも、そのまま続けられる)
@@ -2261,19 +2223,6 @@ function leaveHtml(it, i) {
 }
 // ---- 1つ前の予定から(2026-11-21 Taku「クラーチ→真珠園の区間だけ何分かかるか見たい」) ----
 // 現在地からではなく、1つ前の予定の場所(「◯◯のあと」ならその予定)を出発地にした Google マップの経路
-// ありえない移動(2026-12-05 Takuさん「鷺沼の近くなのに 車で約638分」)。日常で 80km を超え、間の時間では着けない(時間が分からない時も)なら、
-// 時間は出さず、どちらの場所がおかしいかを出して知らせる。旅行の画面では見ない(飛行機などで遠くへ行くため)
-function oddLeg(prev, it, d) {
-  if (!DAILY || d <= PLACE_FAR_KM * 1000) return false;
-  const pe = endOf(prev), st = it.arrive || it.time;
-  return !(pe && st) || toMin(st) - toMin(pe) < carMins(d);
-}
-function oddLegHtml(prev, it, d) {
-  const bad = farKm(prev) ? prev : farKm(it) ? it : prev, km = Math.round(d / 1000);
-  if (!oddLegHtml.told) oddLegHtml.told = new Set();
-  if (!oddLegHtml.told.has(bad.name)) { oddLegHtml.told.add(bad.name); setTimeout(() => toast(`「${bad.name}」の場所が遠すぎるようです(約${km}km)。カードで選び直してください`), 800); }
-  return `<div class="go odd"><div class="go-label">⚠️ ${esc(prev.name)} → ここ:約${km}km。近くの予定なのに遠すぎるので、時間は出しません。「${esc(bad.name)}」の場所が合っているか確かめてください</div></div>`;
-}
 function legHtml(it, i) {
   const p = predOf(it), prev = p && isPlace(p) ? p : neighbor(i, -1);
   if (!prev || !isPlace(prev)) return '';
@@ -2281,7 +2230,6 @@ function legHtml(it, i) {
   // 出発地を読み落として現在地からの経路にすることがあるため。座標なら取り違えない
   const dir = mode => `https://www.google.com/maps/dir/?api=1&travelmode=${mode}&origin=${prev.lat},${prev.lng}&destination=${placeQuery(it)}`;
   const d = L.latLng(prev.lat, prev.lng).distanceTo([it.lat, it.lng]), t = leaveMins(d);
-  if (oddLeg(prev, it, d)) return oddLegHtml(prev, it, d);
   return `<div class="go"><div class="go-label">${esc(prev.name)} → ここ:🚗約${Math.max(1, carMins(d))}分・🚇${t.how === '歩いて' ? '歩いて' : ''}約${Math.max(1, t.m)}分(目安)</div>
     <div class="go-btns"><a href="${dir('transit')}" target="_blank" rel="noopener">🚇 前の予定から</a><a href="${dir('driving')}" target="_blank" rel="noopener">🚗 前の予定から</a></div></div>`;
 }
@@ -2295,8 +2243,7 @@ function updateLeaveTimes() {
       const from = done ? me : (prev.lat != null ? [prev.lat, prev.lng] : me);
       if (!from) return;
       const d = map.distance(from, [it.lat, it.lng]), t = leaveMins(d);
-      if (!done && oddLeg(prev, it, d)) { box.classList.add('odd'); box.querySelector('.go-label').textContent = `⚠️ 「${prev.name}」から約${Math.round(d / 1000)}km。遠すぎるので時間は出しません(場所を確かめてください)`; return; }
-      const eta =`🚗約${Math.max(1, carMins(d))}分・🚇${t.how === '歩いて' ? '歩いて' : ''}約${Math.max(1, t.m)}分`;
+      const eta = `🚗約${Math.max(1, carMins(d))}分・🚇${t.how === '歩いて' ? '歩いて' : ''}約${Math.max(1, t.m)}分`;
       box.querySelector('.go-label').innerHTML = done
         ? `<b style="color:var(--accent);font-size:15px">今から行くと ${eta}</b>(目安)`
         : `<b style="color:var(--accent);font-size:15px">${esc(prev.name)}が終わったら</b>(${pe ? hm(pe) + 'ごろ' : ''})出発・${eta}(目安)`;
@@ -2323,20 +2270,6 @@ let gcalCals = [];   // [{ id, label, primary }]
 // アプリは下の gapi と同じ形(Google カレンダーの API)で答える。説明欄は渡ってこない
 const IN_APP = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.trav);
 const appAsk = msg => window.webkit.messageHandlers.trav.postMessage(msg);
-// 2026-12-05 Taku「Safari 版のように Google と直接」: アプリで Google にログインしてあれば、アプリから通行証をもらって Google と直接やりとりする
-// (iPhone のカレンダーを挟むと、消したのが残る・場所が入らない・奥さんの iPhone にファミリーが出ない)。
-// どちらでやりとりするかはページを開いた時に1回だけ決める(予定やカレンダーの id が両者でちがうため、途中で変えない)。
-// 古いアプリ・まだ登録がない・ログインしていない時は、今まで通り iPhone のカレンダー(appAsk)
-let appG = null, GDIRECT = false, APP_G_READY = false;   // appG = { v, exp, email }
-function appGoogle(path = 'gauth') {
-  if (!IN_APP) return Promise.resolve(null);
-  if (path === 'gauth' && appG && appG.exp > Date.now() + 60000) return Promise.resolve(appG);
-  return appAsk({ path }).then(r => {
-    APP_G_READY = !!(r && r.ready);
-    return (appG = r && r.token ? { v: r.token, exp: +r.exp || Date.now() + 3000e3, email: r.email || '' } : null);
-  }, () => (appG = null));
-}
-const appGFirst = appGoogle().then(g => (GDIRECT = !!g));
 function gcalToken() {
   if (IN_APP) return 'app';
   try { const t = JSON.parse(localStorage.getItem(GCAL_TOKEN_KEY) || 'null'); return t && t.exp > Date.now() + 60000 ? t.v : null; } catch (e) { return null; }
@@ -2352,7 +2285,6 @@ const GCAL_BACK = location.origin + location.pathname;   // 戻ってくる所(G
 // 許可や再ログインが要る時はエラーで戻ってくるので、その時だけ帯を出して押してもらう(2026-11-19 Taku「毎回聞かれる」)
 const GCAL_HINT_KEY = 'gcal-hint';   // つないだアカウント(メインのカレンダーの id = メールアドレス)。アカウント選びを省く
 function gcalConnect(silent = false) {
-  if (IN_APP && !silent && APP_G_READY) { appGLogin(); return; }
   if (IN_APP) { if (!silent) appAsk({ path: 'connect' }).then(ok => ok ? location.reload() : toast('iPhone の「設定 → アプリ → トラベラー → カレンダー」をフルアクセスにしてください'), () => {}); return; }
   if (!GOOGLE_CLIENT_ID) { toast('Google カレンダーの設定がまだです(Claude に頼んでください)'); return; }
   const state = (silent ? 's' : 'u') + Math.random().toString(36).slice(2);
@@ -2382,17 +2314,7 @@ function gcalCatchReturn() {
   location.replace(location.pathname + back);
   return true;
 }
-// アプリで Google にログインする(Safari の窓が開く)。通ったら開き直して Google 直結に
-function appGLogin() {
-  appGoogle('glogin').then(g => g ? location.reload() : toast('Google につなげませんでした(もう一度押してください)'));
-}
 function gcalDisconnect() {
-  if (IN_APP && GDIRECT) {
-    if (!confirm(`Google(${appG?.email || 'カレンダー'})とのつながりを切って、iPhone のカレンダーの予定を出す形に戻しますか?(カレンダーの予定は消えません)`)) return;
-    appAsk({ path: 'glogout' }).finally(() => location.reload());
-    return;
-  }
-  if (IN_APP && APP_G_READY) { appGLogin(); return; }
   if (IN_APP) { toast('iPhone のカレンダーの予定を出しています'); return; }
   if (!confirm('この端末で Google カレンダーとのつながりを切りますか?(カレンダーの予定は消えません)')) return;
   const t = gcalToken();
@@ -2401,15 +2323,14 @@ function gcalDisconnect() {
   location.reload();
 }
 async function gapi(path, opt = {}) {
-  if (IN_APP && !(await appGFirst)) {
+  if (IN_APP) {
     try { return await appAsk({ path, method: opt.method || 'GET', body: opt.body || '' }); }
     catch (e) { const m = String(e && e.message || e); throw Object.assign(new Error(m), { auth: /auth/.test(m) }); }
   }
-  const t = IN_APP ? (await appGoogle())?.v : gcalToken();
+  const t = gcalToken();
   if (!t) throw Object.assign(new Error('auth'), { auth: true });
   const res = await fetch('https://www.googleapis.com/calendar/v3/' + path, {
     ...opt, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json', ...(opt.headers || {}) } });
-  if (res.status === 401 && IN_APP) { appG = null; throw Object.assign(new Error('auth'), { auth: true }); }   // 次はアプリに新しい通行証をもらう
   if (res.status === 401) { try { localStorage.setItem(GCAL_TOKEN_KEY, JSON.stringify({ v: '', exp: 0 })); } catch (e) {} throw Object.assign(new Error('auth'), { auth: true }); }
   if (!res.ok) throw new Error('gcal ' + res.status);
   return res.status === 204 ? null : res.json();
@@ -2419,7 +2340,7 @@ async function gcalCalendars() {
   const r = await gapi('users/me/calendarList?minAccessRole=reader');
   return (r.items || []).filter(c => !/#(holiday|contacts|weather)@/.test(c.id) && !c.hidden).map(c => ({
     id: c.id, primary: !!c.primary, canWrite: c.accessRole === 'owner' || c.accessRole === 'writer',
-    shared: (!IN_APP || GDIRECT) && c.accessRole === 'writer',   // ほかの人のカレンダーを書ける(共有)。アプリでは見分けられないので名前(ファミリー)だけで見る
+    shared: !IN_APP && c.accessRole === 'writer',   // ほかの人のカレンダーを書ける(共有)。アプリでは見分けられないので名前(ファミリー)だけで見る
     label: c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー')
   }));
 }
@@ -2501,8 +2422,7 @@ async function gcalDay(date) {
     const it = { id: 'g:' + e.id, gcal: true, cal: c.label, calId: c.id, link: e.htmlLink, name: e.summary || '(名前なし)',
                  time: e.start?.dateTime ? jstHM(e.start.dateTime) : '', end: e.end?.dateTime ? jstHM(e.end.dateTime) : undefined,
                  tt: parseTT(stripHtml(e.description)),
-                 // アプリは今まで通り説明欄を画面に出さない(Google 直結になっても。予約番号・電話番号が入っているため)
-                 memo: IN_APP ? '' : stripTT(stripHtml(e.description)).replace('(トラベラーで足した予定)', '').split('\n').map(s => s.replace(/^[・\-\s]+/, '').trim()).filter(s => s && !s.includes(VISIT_MARK)).join('。'),
+                 memo: stripTT(stripHtml(e.description)).replace('(トラベラーで足した予定)', '').split('\n').map(s => s.replace(/^[・\-\s]+/, '').trim()).filter(s => s && !s.includes(VISIT_MARK)).join('。'),
                  lat: null, lng: null, country: 'jp' };
     const pp = e.extendedProperties?.private || {};
     if (pp.arrive) it.arrive = pp.arrive;
@@ -2546,20 +2466,10 @@ function loadPlaceFix() { try { return JSON.parse(localStorage.getItem(PLACEFIX_
 //   場所の文字から付けた印(まだ確かめていない)で、前に行った関連の所が別の場所なら「前に行った所」も出す
 const needsPlace = it => it.gcal && it.lat == null && !it.noPlace;
 const checksPlace = it => it.gcal && it.lat != null && !!it.googleQuery && !it.pinFixed && !it.noPlace;
-// 2026-12-05 Takuさん「鷺沼の近くなのに 638分」: 「歯医者🦷」に富山の場所が入っていた。ふだんいる所から 80km より遠い場所は
-// 取り違えとみて、カードに「遠すぎる」と出し、候補を出し直す(書けるカレンダーの予定だけ。旅行の画面では見ない)
-function farKm(it) {
-  if (!DAILY || !it || it.lat == null || it.type === 'move') return 0;
-  const c = homeCenter();
-  if (!c) return 0;
-  const km = meters({ lat: c[0], lng: c[1] }, it) / 1000;
-  return km > PLACE_FAR_KM ? Math.round(km) : 0;
-}
-const asksPlace = it => needsPlace(it) || checksPlace(it) || (it.gcal && !it.noPlace && farKm(it) > 0);
+const asksPlace = it => needsPlace(it) || checksPlace(it);
 // ---- 前に行った所(2026-12-05 Takuさん「前に行けた関連の予定の場所を、候補のいちばん上に」) ----
 // 過去1年の予定のうち、場所の入ったものを1日1回だけ読んで端末に覚える(名前・日付・場所・位置・行けたか)
-const PAST_KEY = 'past-places2', PAST_DAYS = 400;   // 2026-12-05 時刻・id を足したので名前を変えた(前の控えは読まない)
-const forgetPast = () => { pastPlaces.list = null; try { localStorage.removeItem(PAST_KEY); } catch (e) {} };
+const PAST_KEY = 'past-places', PAST_DAYS = 400;
 const NAME_STOP = new Set(['予定', '予約', '用事', '時間', '午前', '午後']);
 const nameWords = s => (String(s || '').normalize('NFKC').match(/[\p{Script=Katakana}ー]{2,}|\p{Script=Han}{2,}|[A-Za-z0-9]{3,}/gu) || []).filter(w => !NAME_STOP.has(w));
 // 同じ言葉(車の名前・「車検」など)がいくつ重なるか
@@ -2572,91 +2482,40 @@ async function pastPlaces() {
   // 控えは1時間まで(今日「行けた」にした予定も、その日のうちに候補へ出るように)
   try { const o = JSON.parse(store('localStorage', PAST_KEY) || 'null'); if (o && o.day === todayStr() && Date.now() - (o.t || 0) < 3600000) return (pastPlaces.list = o.list); } catch (e) {}
   const from = addDays(todayStr(), -PAST_DAYS), visits = loadVisits(), list = [];
-  // 今日の分も入れる(今日入れた「ランチ=○○」も、次の「ランチ」の候補に出す。同じ予定は histPlaces で外す)
-  const q = new URLSearchParams({ timeMin: from + 'T00:00:00+09:00', timeMax: addDays(todayStr(), 1) + 'T00:00:00+09:00', singleEvents: 'true', maxResults: '2500' });
+  const q = new URLSearchParams({ timeMin: from + 'T00:00:00+09:00', timeMax: todayStr() + 'T00:00:00+09:00', singleEvents: 'true', maxResults: '2500' });
   await Promise.all(gcalCals.map(c => gapi(`calendars/${encodeURIComponent(c.id)}/events?${q}`).then(r => {
     for (const e of r.items || []) {
       if (e.status === 'cancelled' || !e.location) continue;
       const d = (e.start?.dateTime || e.start?.date || '').slice(0, 10), pp = e.extendedProperties?.private || {}, n = e.summary || '';
       const went = pp.visit === 'done' || !!e.travWent || String(e.description || '').includes(VISIT_MARK + '行けた') || visits[d + '|' + n]?.s === 'done';
-      list.push({ d, n, l: e.location, id: e.id, ...(e.start?.dateTime ? { t: jstHM(e.start.dateTime) } : {}),
-                  ...(pp.lat && pp.lng ? { lat: +pp.lat, lng: +pp.lng } : {}), ...(went ? { w: 1 } : {}) });
+      list.push({ d, n, l: e.location, ...(pp.lat && pp.lng ? { lat: +pp.lat, lng: +pp.lng } : {}), ...(went ? { w: 1 } : {}) });
     }
   }).catch(() => {})));
   pastPlaces.list = list;
   store('localStorage', PAST_KEY, JSON.stringify({ day: todayStr(), t: Date.now(), list }));
   return list;
 }
-// ---- 履歴から当てる(2026-12-05 Takuさん「予定の名前が前と同じか似ていたら、その時入れた場所を候補のいちばん上に」) ----
-// 車検の時の「前に行った所」を広げたもの。名前が同じか似ている前の予定の場所を、場所ごとに点数を足して高い順に3つまで。
-// 点数: 名前の近さ(同じ名前は大きく)×新しさ + 同じ曜日 + 同じ時間帯(±90分)+ 行けた印 + 回数(同じ場所の分を足す)+ 前後の予定の近く(3km)。
-// 遠すぎる所(ふだんいる所から 80km 超え。取り違えて入った場所)は出さない。勝手には入れない(押すと「この場所でいいですか?」)
-function homeCenter() {
-  if (me) return me;
-  const last = String(store('localStorage', LAST_ME_KEY) || '').split(',').map(Number);
-  if (last.length === 2 && last.every(Number.isFinite)) return last;
-  // 位置がまだない時は、前に入れた場所のまん中(中央値)をふだんいる所とみなす
-  let list = pastPlaces.list;
-  if (!list) { try { list = JSON.parse(store('localStorage', PAST_KEY) || 'null')?.list; } catch (e) {} }
-  const pts = (list || []).filter(p => p.lat != null);
-  if (pts.length < 3) return null;
-  const mid = a => a.sort((x, y) => x - y)[a.length >> 1];
-  return [mid(pts.map(p => p.lat)), mid(pts.map(p => p.lng))];
-}
-async function histPlaces(name, ctx = {}) {
-  if (!name || !gcalCals.length) return [];
-  const date = ctx.date || data.date, c0 = DAILY ? homeCenter() : null;
-  const wd = new Date(date + 'T12:00:00+09:00').getDay(), tm = ctx.time ? toMin(ctx.time) : null;
-  const key = s => cleanQuery(s).normalize('NFKC').replace(/\s+/g, '');
-  const k0 = key(name), by = new Map();
-  for (const p of await pastPlaces()) {
-    if ((ctx.id && p.id === ctx.id) || p.d > date) continue;
-    let s = nameScore(name, p.n);
-    if (k0 && key(p.n) === k0) s += 3;   // 同じ名前
-    if (s <= 0) continue;
-    const age = Math.max(0, (Date.parse(date) - Date.parse(p.d)) / 864e5);
-    let v = s * (0.4 + Math.exp(-age / 120));
-    if (new Date(p.d + 'T12:00:00+09:00').getDay() === wd) v += 0.4;
-    if (tm != null && p.t && Math.abs(toMin(p.t) - tm) <= 90) v += 0.6;
-    if (p.w) v += 1.5;
-    const o = by.get(p.l) || { p, v: 0, n: 0, w: false, last: '' };
-    o.v += v; o.n++; o.w = o.w || !!p.w;
-    if (p.d >= o.last) { o.last = p.d; o.p = p; }
-    by.set(p.l, o);
-  }
-  const out = [];
-  for (const o of [...by.values()].sort((a, b) => b.v - a.v).slice(0, 6)) {
-    const p = o.p, ll = p.lat != null ? [p.lat, p.lng] : await geocode(p.l);
-    if (!ll) continue;
-    const r = { lat: ll[0], lng: ll[1] };
-    if (c0 && meters({ lat: c0[0], lng: c0[1] }, r) / 1000 > PLACE_FAR_KM) continue;
-    const same = out.find(x => meters(x, r) < 80);
-    if (same) { same.score += o.v; same.times += o.n; same.went = same.went || o.w; continue; }
-    let v = o.v;
-    for (const q of ctx.near || []) { const km = meters({ lat: q[0], lng: q[1] }, r) / 1000; if (km < 3) v += 1 - km / 3; }
-    const s = splitPlace(p.l);
-    out.push({ name: s.name || s.text, addr: s.addr, lat: r.lat, lng: r.lng, country: 'jp', prev: o.last, went: o.w, times: o.n, srcLoc: p.l, kind: p.n, score: v });
-  }
-  return out.sort((a, b) => b.score - a.score).slice(0, 3);
-}
+// この予定と関連のある、前の予定の場所(行けたものを先に、言葉の重なりが多い順、新しい順)。2つまで
 async function prevPlaces(it) {
-  const i = items.indexOf(it), near = [neighbor(i, -1), neighbor(i, 1)].filter(Boolean).map(x => [x.lat, x.lng]);
-  return histPlaces(it.name, { date: data.date, time: it.time, id: it.eventId, near });
-}
-// 名前で探した結果の前に、履歴から当てたものを入れる(同じ所は1つに)
-async function withHist(q, list, ctx = {}) {
-  let h = [];
-  try { h = await histPlaces(q, ctx); } catch (e) {}
-  return [...h, ...list.filter(r => !h.some(x => meters(x, r) < 80))];
+  const list = (await pastPlaces()).map(p => ({ p, s: nameScore(it.name, p.n) })).filter(x => x.s > 0 && x.p.d < data.date)
+    .sort((a, b) => (b.p.w || 0) - (a.p.w || 0) || b.s - a.s || (a.p.d < b.p.d ? 1 : -1));
+  const out = [];
+  for (const { p } of list) {
+    if (out.length >= 2) break;
+    if (out.some(o => o.srcLoc === p.l)) continue;
+    let ll = p.lat != null ? [p.lat, p.lng] : await geocode(p.l);
+    if (!ll) continue;
+    const s = splitPlace(p.l);
+    out.push({ name: s.name || s.text, addr: s.addr, lat: ll[0], lng: ll[1], country: 'jp', prev: p.d, went: !!p.w, srcLoc: p.l, kind: p.n });
+  }
+  return out;
 }
 // 印のない予定の候補: 前に行った所 → 予定に書いてある場所 → 予定の名前で近く → (なければ)少し遠くまで。近い重なりは1つに
 async function placeCands(it) {
   const out = [], add = list => { for (const r of list || []) if (r && r.lat != null && !out.some(o => meters(o, r) < 80)) out.push(r); };
-  const far = farKm(it) > 0;   // 今の場所が遠すぎる(取り違え): 書いてある場所の文字では探さず、名前で近くを探す
   try { add(await prevPlaces(it)); } catch (e) {}
-  if (far) out.splice(0, out.length, ...out.filter(r => meters(r, it) > 1000));
-  if (checksPlace(it) && !far) return out.filter(r => meters(r, it) > 150);   // 印はある: 別の場所の「前に行った所」だけ
-  if (it.googleQuery && !far) {
+  if (checksPlace(it)) return out.filter(r => meters(r, it) > 150);   // 印はある: 別の場所の「前に行った所」だけ
+  if (it.googleQuery) {
     const s = splitPlace(it.googleQuery);
     try { add((await findPlaces(s.text)).slice(0, 2).map(r => ({ ...r, fromText: true }))); } catch (e) {}
     if (!out.some(r => r.fromText)) { const g = await geocode(it.googleQuery); if (g) add([{ name: s.name || s.text, addr: s.addr, lat: g[0], lng: g[1], country: 'jp', kind: g[2] ? '住所のあたり' : '', fromText: true }]); }
@@ -2664,11 +2523,11 @@ async function placeCands(it) {
   }
   if (out.length < 4) { try { add((await findPlaces(it.name, { near: true })).slice(0, 4)); } catch (e) {} }
   if (!out.length) { try { add((await findPlaces(it.name)).slice(0, 4)); } catch (e) {} }   // 近く(30km)に無ければ 80km まで
-  return (far ? out.filter(r => meters(r, it) > 1000) : out).slice(0, 5);
+  return out.slice(0, 5);
 }
 const mdOf = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
 function candBadge(r, k, list) {
-  if (r.prev) return `<span class="badge prev">${r.went ? '前に行った所' : '前に入れた所'}(${r.times > 1 ? r.times + '回・' : ''}${mdOf(r.prev)})</span> `;
+  if (r.prev) return `<span class="badge prev">${r.went ? '前に行った所' : '前の予定の場所'}(${mdOf(r.prev)})</span> `;
   if (r.fromText) return '<span class="badge">予定に書いてある場所</span> ';
   return list.findIndex(x => !x.prev && !x.fromText) === k ? '<span class="badge">いちばん近い</span> ' : '';
 }
@@ -2677,8 +2536,8 @@ const candSub = r => r.prev ? `「${r.kind}」の場所・${r.addr || ''}` : [r.
 const askQuery = it => (it.googleQuery && (splitPlace(it.googleQuery).name || splitPlace(it.googleQuery).text)) || it.name;
 function askPlaceHtml(it, i) {
   if (!asksPlace(it)) return '';
-  const far = farKm(it), chk = checksPlace(it) && !far;
-  return `<div class="ask" data-ask="${i}"><div class="go-label">${far ? '⚠️ 今の場所は遠すぎるようです。行き先を選び直してください(押すと確かめが出ます)' : `📍 ${chk ? '前に行った所も候補です(押すと行き先が変わります)' : '行き先はこれですか?(押すと決まります)'}`}</div>
+  const chk = checksPlace(it);
+  return `<div class="ask" data-ask="${i}"><div class="go-label">📍 ${chk ? '前に行った所も候補です(押すと行き先が変わります)' : '行き先はこれですか?(押すと決まります)'}</div>
     <div class="ask-list"><small>${chk ? '前に行った所を探しています…' : `「${esc(askQuery(it))}」で探しています…`}</small></div>
     <div class="go-btns"><a href="#" data-askmore="${i}">ほかを探す</a>${chk ? '' : `<a href="#" data-asknone="${i}">場所はない</a>`}</div></div>`;
 }
@@ -2691,34 +2550,15 @@ async function fillAskPlaces() {
     let found = [];
     try { found = await placeCands(it); } catch (e) {}
     box._found = found;
-    if (!found.length && checksPlace(it) && !farKm(it)) { box.remove(); continue; }   // 印があって、別の前に行った所もない
+    if (!found.length && checksPlace(it)) { box.remove(); continue; }   // 印があって、別の前に行った所もない
     list.innerHTML = found.length
       ? found.map((r, k) => `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${candBadge(r, k, found)}<b>${esc(r.name)}</b><small>${esc(candSub(r))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`).join('')
       : '<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small>';
     await new Promise(r => setTimeout(r, 1100));
   }
 }
-// 場所を入れる前の確かめ(2026-12-05 Takuさん「候補をタップした瞬間に予定へ入ってしまう」)。
-// 店名・住所を見せ、「入れる」を押した時だけ true。「やめる」・外を押すと false(候補の一覧はそのまま残る)。
-// 予定の場所を決める所は全部 setEventPlace を通るので、ここで聞けば取りこぼしがない。新しく足す所(addDaily・addFromPlanner・今いるお店)も同じ窓を使う
-function askPlaceOk(place, head, yes = '入れる') {
-  return new Promise(done => {
-    const sub = place.addr || (place.kind ? candSub(place) : '') || (place.lat != null ? `${(+place.lat).toFixed(5)}, ${(+place.lng).toFixed(5)}` : '');
-    const d = document.createElement('div');
-    d.className = 'place-ok';
-    d.innerHTML = `<div class="place-ok-box" role="dialog" aria-modal="true" aria-label="この場所でいいですか?">
-      <p class="po-q">この場所でいいですか?</p>${head ? `<p class="po-h">${esc(head)}</p>` : ''}
-      <b class="po-name">${esc(place.name || '(名前なし)')}</b>${sub ? `<span class="po-addr">${esc(sub)}</span>` : ''}
-      <div class="po-btns"><button type="button" data-po="no">やめる</button><button type="button" data-po="yes" class="yes">${esc(yes)}</button></div></div>`;
-    const end = v => { d.remove(); if (v) forgetPast(); done(v); };   // 入れたら履歴の控えを読み直す(次の候補にすぐ出す)
-    d.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-po]'); if (b) end(b.dataset.po === 'yes'); else if (e.target === d) end(false); });
-    document.body.appendChild(d);
-    d.querySelector('[data-po="yes"]').focus();
-  });
-}
 async function setEventPlace(i, place, stay = false) {
   const it = items[i];
-  if (!await askPlaceOk(place, `「${it.name}」の場所に入れます`)) return false;
   if (!it.canWrite) {   // 読むだけのカレンダーは書き戻せないので、この端末に覚える
     const v = loadPlaceFix(); v[it.eventId] = { lat: place.lat, lng: place.lng, q: `${place.name} ${place.addr || ''}`.trim(), exact: !!place.exact };
     try { localStorage.setItem(PLACEFIX_KEY, JSON.stringify(v)); } catch (e) {}
@@ -2846,10 +2686,10 @@ async function closePlanner() {
 }
 function plRowHtml(it, i) {
   const badge = it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : '';
-  const where = it.lat != null ? `<small>📍 ${esc(it.googleQuery || it.addr || '地図に印あり')}${farKm(it) ? ` <b style="color:#c92a2a">⚠️ 約${farKm(it)}km 遠すぎます</b>` : ''}</small>` : it.noPlace ? '<small>場所なし</small>' : '';
+  const where = it.lat != null ? `<small>📍 ${esc(it.googleQuery || it.addr || '地図に印あり')}</small>` : it.noPlace ? '<small>場所なし</small>' : '';
   let ask = '';
   if (asksPlace(it)) {
-    const f = plCands[i], chk = checksPlace(it) && !farKm(it);
+    const f = plCands[i], chk = checksPlace(it);
     if (!(chk && f && !f.length)) ask = `<div class="pl-cands">${f === undefined ? `<small>${chk ? '前に行った所を探しています…' : '行き先の候補を探しています…'}</small>`
       : f.length ? (chk ? '<small>前に行った所も候補です(押すと行き先が変わります)</small>' : '') + f.map((r, k) => `<button type="button" class="pl-cand${k ? '' : ' top'}" data-plcand="${i}:${k}"><span class="pin-l">${LETTERS[k]}</span><span><b>${candBadge(r, k, f)}${esc(r.name)}</b><small>${esc(candSub(r))}${distTxt(r)}</small></span><span class="pl-pick">これ</span></button>`).join('')
       : '<small>見つかりませんでした。「名前を変えて探す」で探せます</small>'}
@@ -2870,7 +2710,7 @@ function plFoundHtml() {
   if (!plFound.length) return '';
   const act = plAssign != null ? 'これにする' : '＋足す';
   return `<div class="pl-h">見つかった場所(押すと${plAssign != null ? '行き先に決まります' : '足します'})</div><div class="pl-cands">` +
-    plFound.map((r, k) => `<button type="button" class="pl-cand${k ? '' : ' top'}" data-pladd="${k}"><span class="pin-l blue">${k + 1}</span><span><b>${r.prev ? candBadge(r, k, plFound) : plFound.findIndex(x => !x.prev) === k ? `<span class="badge">いちばん近い</span> ` : ""}${esc(r.name)}</b><small>${esc([r.kind, r.addr].filter(Boolean).join('・'))}${distTxt(r)}</small></span><span class="pl-pick">${act}</span></button>`).join('') + '</div>';
+    plFound.map((r, k) => `<button type="button" class="pl-cand${k ? '' : ' top'}" data-pladd="${k}"><span class="pin-l blue">${k + 1}</span><span><b>${k ? '' : '<span class="badge">いちばん近い</span> '}${esc(r.name)}</b><small>${esc([r.kind, r.addr].filter(Boolean).join('・'))}${distTxt(r)}</small></span><span class="pl-pick">${act}</span></button>`).join('') + '</div>';
 }
 function renderPlanner(fit = true) {
   const note = $('#plAssignNote');
@@ -3007,7 +2847,6 @@ function afterLast() {
   return last ? { after: String(last.id), time: endOf(last) } : { after: '', time: '' };
 }
 async function addFromPlanner(r) {
-  if (!await askPlaceOk(r, `${dailyLabel(data.date)}の予定に足します`)) return;
   const cal = $('#plCal').value;
   let time = $('#plTime').value, after = '';
   if (!time) ({ after, time } = afterLast());
@@ -3262,7 +3101,7 @@ function setupPlanner() {
     $('#plQ').blur();
     { const ai = assignIdx(plAssign); if (ai != null) saveAssign('pl', items[ai], q); }
     $('#plFound').innerHTML = '<div class="pl-h">探しています…</div>';
-    try { const pa = items[assignIdx(plAssign)]; plFound = (await withHist(pa ? pa.name : q, await findPlaces(q), { date: data.date, time: pa?.time || $('#plTime').value, id: pa?.eventId })).slice(0, 8); } catch (err) { plFound = []; }
+    try { plFound = (await findPlaces(q)).slice(0, 8); } catch (err) { plFound = []; }
     if (!plFound.length) { $('#plFound').innerHTML = '<div class="pl-h">見つかりませんでした。名前や住所を変えて探してください</div>'; return; }
     $('#plFound').innerHTML = plFoundHtml();
     drawPlannerMap(true);
@@ -3323,8 +3162,6 @@ async function gcalAdd(date, entry, calId, opt = {}) {
 }
 function gcalBarHtml(state) {
   if (!GOOGLE_CLIENT_ID) return '';
-  if (IN_APP && GDIRECT) return state === 'on' ? `📅 Google の ${gcalCals.map(c => esc(c.label)).join('・')} の予定を表示中 <small>(${esc(appG?.email || '')}・タップで切る)</small>` : '⚠️ Google の許可が切れました <small>(タップでつなぎ直す)</small>';
-  if (IN_APP && APP_G_READY) return '📅 iPhone のカレンダーの予定を表示中 <small>(タップで Google と直接つなぐ・消す・場所がすぐ届きます)</small>';
   if (IN_APP) return state === 'on' ? '📅 iPhone のカレンダーの予定を表示中' : '📅 iPhone のカレンダーを読めるようにする <small>(タップ)</small>';
   if (state === 'on') return `📅 ${gcalCals.map(c => esc(c.label)).join('・')} の予定を表示中 <small>(タップで切る)</small>`;
   if (gcalWas() && store('sessionStorage', 'gcal-err')) return '⚠️ Google の許可が切れて、カレンダーの予定を自動で読めません <small>(タップでつなぎ直す)</small>';
@@ -3382,7 +3219,6 @@ async function setupDaily() {
   setupPlanner();
   // Google カレンダーの予定を混ぜる(つないでいる時だけ)
   const bar = $('#gcalBar');
-  if (IN_APP) await appGFirst;   // Google 直結かどうかが決まってから
   if (GOOGLE_CLIENT_ID) {
     let on = false;
     // 前につないだ端末で切れていたら、開いた時に1回だけ見えないつなぎ直しをする(押さなくても予定が出るように)
@@ -3918,7 +3754,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-placehist2';
+const BUILD = '2026-12-05-place4';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
