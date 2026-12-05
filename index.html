@@ -365,6 +365,7 @@
     font-family: inherit; font-size: 16px; padding: 9px 10px;
   }
   .badge.fam { color: #fff; background: #2f9e44; }
+  .badge.prev { color: #fff; background: #7048e8; }
   .badge.me { color: #fff; background: #1a73e8; }
   .badge.floor { color: #fff; background: var(--accent); font-size: 12px; }
   /* 行き先はこれですか?(行き先のないカレンダーの予定) */
@@ -904,7 +905,7 @@ function cardHtml(it, i) {
 const VISIT_KEY = 'trip-visits';
 const VISIT_NEAR_M = 150;
 function loadVisits() { try { return JSON.parse(localStorage.getItem(VISIT_KEY) || '{}') || {}; } catch (e) { return {}; } }
-function saveVisits(v) { try { localStorage.setItem(VISIT_KEY, JSON.stringify(v)); } catch (e) {} }
+function saveVisits(v) { try { localStorage.setItem(VISIT_KEY, JSON.stringify(v)); localStorage.removeItem('past-places'); pastPlaces.list = null; } catch (e) {} }   // 前に行った所の控えも読み直す
 const visitId = (date, it) => date + '|' + it.name;
 const isPlace = it => it.type !== 'move' && it.lat != null;
 function visitOf(it, date = data.date) { return loadVisits()[visitId(date, it)]; }
@@ -2344,21 +2345,63 @@ async function gcalCalendars() {
   }));
 }
 // 予定の場所(文字)から地図の位置を探す。見つけた位置は端末に覚えて、同じ場所を何度も探さない
+// 2026-12-05 Takuさん「フィット 車検の引き取り」(場所「Honda Cars 神奈川北 あざみ野店 神奈川県横浜市青葉区あざみ野１丁目２１−９」)で印が出なかった:
+//   全角の数字と「−」で住所の言いかえが効かず、OpenStreetMap はお店の名前つきの文字を見つけられず、見つからなかった印を端末にずっと覚えていた。
+//   → 文字をそろえる・お店の名前と住所に分ける・Google の場所の検索でも探す・見つからなかったものは6時間たったら探し直す
+const GEO_MISS_RETRY = 6 * 3600e3;
+const PREF_RE = /(北海道|東京都|京都府|大阪府|(?:青森|岩手|宮城|秋田|山形|福島|茨城|栃木|群馬|埼玉|千葉|神奈川|新潟|富山|石川|福井|山梨|長野|岐阜|静岡|愛知|三重|滋賀|兵庫|奈良|和歌山|鳥取|島根|岡山|広島|山口|徳島|香川|愛媛|高知|福岡|佐賀|長崎|熊本|大分|宮崎|鹿児島|沖縄)県)/;
+// 場所の文字を「お店などの名前」と「住所」に分ける(住所は都道府県から。数字・ハイフンは半角に)
+function splitPlace(loc) {
+  const n = String(loc || '').normalize('NFKC').replace(/〒\s*\d{3}-?\d{4}/g, ' ')
+    .replace(/(\d)\s*[‐-―−ー－-]\s*(?=\d)/g, '$1-').replace(/\s+/g, ' ').trim();
+  const m = n.match(PREF_RE);
+  if (!m) return { text: n, name: '', addr: /\d/.test(n) && /[市区町村]/.test(n) ? n : '' };
+  return { text: n, name: n.slice(0, m.index).replace(/[,、\s]+$/, '').trim(), addr: n.slice(m.index).replace(/^[,、\s]+/, '').trim() };
+}
+async function nominatim1(q) {
+  const p = new URLSearchParams({ q, format: 'jsonv2', limit: '1', 'accept-language': 'ja' });
+  const r = await (await fetch('https://nominatim.openstreetmap.org/search?' + p)).json();
+  return r[0] ? [+r[0].lat, +r[0].lon] : null;
+}
+// 1日に Google で探す回数の歯止めを数える(超えていたら false)
+function placesBudget() {
+  const usedKey = 'places-used:' + todayStr(), used = +(store('localStorage', usedKey) || 0);
+  if (!PLACES_KEY || used >= PLACES_DAILY_MAX) return false;
+  store('localStorage', usedKey, String(used + 1));
+  return true;
+}
+// 戻り値 [緯度, 経度, おおよそか]。見つからなければ null
 async function geocode(loc) {
   let cache = {};
   try { cache = JSON.parse(localStorage.getItem(GEO_KEY) || '{}') || {}; } catch (e) {}
-  if (loc in cache) return cache[loc];
-  const addr = loc.replace(/^.*?〒\s*\d{3}-?\d{4}\s*/, '').trim();
-  const tries = [...new Set([loc, addr, addr.replace(/(\d+)-\d+(-\d+)?\s*$/, '$1丁目'), addr.replace(/[\d-]+\s*$/, '')].filter(s => s && s.length > 3))];
+  const c = cache[loc];
+  if (Array.isArray(c)) return c;
+  if (c && c.miss && Date.now() - c.miss < GEO_MISS_RETRY) return null;   // 前の版の null(見つからなかった)は探し直す
+  const { text, name, addr } = splitPlace(loc);
   let hit = null;
-  for (const q of tries) {
+  // 1) Google の場所の検索(お店の名前つきでも見つかる。住所の近くのものだけ使う)
+  if (placesBudget()) {
     try {
-      const p = new URLSearchParams({ q, format: 'jsonv2', limit: '1', 'accept-language': 'ja' });
-      const r = await (await fetch('https://nominatim.openstreetmap.org/search?' + p)).json();
-      if (r[0]) { hit = [+r[0].lat, +r[0].lon, q !== loc && q !== addr]; break; }
+      const r = (await findPlacesGoogle(text, searchCenter()))[0];
+      if (r) hit = [r.lat, r.lng, false];
     } catch (e) {}
   }
-  cache[loc] = hit;
+  // 2) 無料の地図: 住所そのまま → 丁目まで → 町の名前まで → 市区まで(下ほどおおよそ)
+  if (!hit) {
+    const a = addr || text;
+    const tries = [[text, false], [a, false],
+      [a.replace(/(\d+)丁目\s*\d+(-\d+)*\s*$/, '$1丁目').replace(/(\d+)-\d+(-\d+)?\s*$/, '$1丁目'), true],
+      [a.replace(/[\d-]+(丁目)?[\d-]*\s*$/, ''), true],
+      [(a.match(/^.*?(?:市.+?区|市|区|郡.+?[町村]|町|村)/) || [''])[0], true]];
+    const seen = new Set();
+    for (const [q, approx] of tries) {
+      if (!q || q.length < 4 || seen.has(q)) continue;
+      seen.add(q);
+      try { const g = await nominatim1(q); if (g) { hit = [g[0], g[1], approx]; break; } } catch (e) {}
+      await sleep(1000);   // 無料の地図は1秒に1回まで
+    }
+  }
+  cache[loc] = hit || { miss: Date.now() };
   try { localStorage.setItem(GEO_KEY, JSON.stringify(cache)); } catch (e) {}
   return hit;
 }
@@ -2401,10 +2444,11 @@ async function gcalDay(date) {
       } }
     // 読むだけのカレンダーで選んだ行き先は、端末に覚えたものを使う
     const own = !e.location && loadPlaceFix()[e.id];
-    if (own) { if (own.lat == null) it.noPlace = true; else { it.lat = own.lat; it.lng = own.lng; it.googleQuery = own.q; it.exact = !!own.exact; } }
+    if (own) { if (own.lat == null) it.noPlace = true; else { it.lat = own.lat; it.lng = own.lng; it.googleQuery = own.q; it.exact = !!own.exact; it.pinFixed = true; } }
+    if (e.travWent) it.went = true;   // アプリ: 説明欄に「【トラベラー】行けた」がある(説明欄そのものは渡さない)
     if (e.location) {
       it.googleQuery = e.location;
-      if (pp.lat && pp.lng) { it.lat = +pp.lat; it.lng = +pp.lng; it.exact = pp.exact === '1'; }
+      if (pp.lat && pp.lng) { it.lat = +pp.lat; it.lng = +pp.lng; it.exact = pp.exact === '1'; it.pinFixed = true; }
       else { const g = await geocode(e.location); if (g) { it.lat = g[0]; it.lng = g[1]; if (g[2]) it.note = '地図の印はおおよその位置(Google マップは住所で開きます)'; } }
     }
     out.push(it);
@@ -2417,12 +2461,85 @@ async function gcalDay(date) {
 // 「場所はない」を押したら noPlace=1 を書いて、次から聞かない
 const PLACEFIX_KEY = 'gcal-place-fix';   // 読むだけのカレンダーの分だけ、端末に覚える
 function loadPlaceFix() { try { return JSON.parse(localStorage.getItem(PLACEFIX_KEY) || '{}') || {}; } catch (e) { return {}; } }
-const needsPlace = it => it.gcal && it.lat == null && !it.googleQuery && !it.noPlace;
+// 2026-12-05 Takuさん: 場所の文字が入っているのに印が付かない予定は、前は「地図の印はありません」で止まり候補も出なかった。
+// → 印が付かない予定は、場所の文字があってもなくても必ず候補を出す。
+//   場所の文字から付けた印(まだ確かめていない)で、前に行った関連の所が別の場所なら「前に行った所」も出す
+const needsPlace = it => it.gcal && it.lat == null && !it.noPlace;
+const checksPlace = it => it.gcal && it.lat != null && !!it.googleQuery && !it.pinFixed && !it.noPlace;
+const asksPlace = it => needsPlace(it) || checksPlace(it);
+// ---- 前に行った所(2026-12-05 Takuさん「前に行けた関連の予定の場所を、候補のいちばん上に」) ----
+// 過去1年の予定のうち、場所の入ったものを1日1回だけ読んで端末に覚える(名前・日付・場所・位置・行けたか)
+const PAST_KEY = 'past-places', PAST_DAYS = 400;
+const NAME_STOP = new Set(['予定', '予約', '用事', '時間', '午前', '午後']);
+const nameWords = s => (String(s || '').normalize('NFKC').match(/[\p{Script=Katakana}ー]{2,}|\p{Script=Han}{2,}|[A-Za-z0-9]{3,}/gu) || []).filter(w => !NAME_STOP.has(w));
+// 同じ言葉(車の名前・「車検」など)がいくつ重なるか
+function nameScore(a, b) {
+  const an = String(a || '').normalize('NFKC'), bn = String(b || '').normalize('NFKC');
+  return nameWords(a).filter(w => bn.includes(w)).length + nameWords(b).filter(w => an.includes(w)).length;
+}
+async function pastPlaces() {
+  if (pastPlaces.list) return pastPlaces.list;
+  // 控えは1時間まで(今日「行けた」にした予定も、その日のうちに候補へ出るように)
+  try { const o = JSON.parse(store('localStorage', PAST_KEY) || 'null'); if (o && o.day === todayStr() && Date.now() - (o.t || 0) < 3600000) return (pastPlaces.list = o.list); } catch (e) {}
+  const from = addDays(todayStr(), -PAST_DAYS), visits = loadVisits(), list = [];
+  const q = new URLSearchParams({ timeMin: from + 'T00:00:00+09:00', timeMax: todayStr() + 'T00:00:00+09:00', singleEvents: 'true', maxResults: '2500' });
+  await Promise.all(gcalCals.map(c => gapi(`calendars/${encodeURIComponent(c.id)}/events?${q}`).then(r => {
+    for (const e of r.items || []) {
+      if (e.status === 'cancelled' || !e.location) continue;
+      const d = (e.start?.dateTime || e.start?.date || '').slice(0, 10), pp = e.extendedProperties?.private || {}, n = e.summary || '';
+      const went = pp.visit === 'done' || !!e.travWent || String(e.description || '').includes(VISIT_MARK + '行けた') || visits[d + '|' + n]?.s === 'done';
+      list.push({ d, n, l: e.location, ...(pp.lat && pp.lng ? { lat: +pp.lat, lng: +pp.lng } : {}), ...(went ? { w: 1 } : {}) });
+    }
+  }).catch(() => {})));
+  pastPlaces.list = list;
+  store('localStorage', PAST_KEY, JSON.stringify({ day: todayStr(), t: Date.now(), list }));
+  return list;
+}
+// この予定と関連のある、前の予定の場所(行けたものを先に、言葉の重なりが多い順、新しい順)。2つまで
+async function prevPlaces(it) {
+  const list = (await pastPlaces()).map(p => ({ p, s: nameScore(it.name, p.n) })).filter(x => x.s > 0 && x.p.d < data.date)
+    .sort((a, b) => (b.p.w || 0) - (a.p.w || 0) || b.s - a.s || (a.p.d < b.p.d ? 1 : -1));
+  const out = [];
+  for (const { p } of list) {
+    if (out.length >= 2) break;
+    if (out.some(o => o.srcLoc === p.l)) continue;
+    let ll = p.lat != null ? [p.lat, p.lng] : await geocode(p.l);
+    if (!ll) continue;
+    const s = splitPlace(p.l);
+    out.push({ name: s.name || s.text, addr: s.addr, lat: ll[0], lng: ll[1], country: 'jp', prev: p.d, went: !!p.w, srcLoc: p.l, kind: p.n });
+  }
+  return out;
+}
+// 印のない予定の候補: 前に行った所 → 予定に書いてある場所 → 予定の名前で近く → (なければ)少し遠くまで。近い重なりは1つに
+async function placeCands(it) {
+  const out = [], add = list => { for (const r of list || []) if (r && r.lat != null && !out.some(o => meters(o, r) < 80)) out.push(r); };
+  try { add(await prevPlaces(it)); } catch (e) {}
+  if (checksPlace(it)) return out.filter(r => meters(r, it) > 150);   // 印はある: 別の場所の「前に行った所」だけ
+  if (it.googleQuery) {
+    const s = splitPlace(it.googleQuery);
+    try { add((await findPlaces(s.text)).slice(0, 2).map(r => ({ ...r, fromText: true }))); } catch (e) {}
+    if (!out.some(r => r.fromText)) { const g = await geocode(it.googleQuery); if (g) add([{ name: s.name || s.text, addr: s.addr, lat: g[0], lng: g[1], country: 'jp', kind: g[2] ? '住所のあたり' : '', fromText: true }]); }
+    if (s.name && !out.some(r => r.fromText)) { try { add((await findPlaces(s.name, { near: true })).slice(0, 2)); } catch (e) {} }
+  }
+  if (out.length < 4) { try { add((await findPlaces(it.name, { near: true })).slice(0, 4)); } catch (e) {} }
+  if (!out.length) { try { add((await findPlaces(it.name)).slice(0, 4)); } catch (e) {} }   // 近く(30km)に無ければ 80km まで
+  return out.slice(0, 5);
+}
+const mdOf = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+function candBadge(r, k, list) {
+  if (r.prev) return `<span class="badge prev">${r.went ? '前に行った所' : '前の予定の場所'}(${mdOf(r.prev)})</span> `;
+  if (r.fromText) return '<span class="badge">予定に書いてある場所</span> ';
+  return list.findIndex(x => !x.prev && !x.fromText) === k ? '<span class="badge">いちばん近い</span> ' : '';
+}
+const candSub = r => r.prev ? `「${r.kind}」の場所・${r.addr || ''}` : [r.kind, r.addr].filter(Boolean).join('・');
+// 探す時の言葉: 場所の文字があれば、そのお店などの名前(なければ予定の名前)
+const askQuery = it => (it.googleQuery && (splitPlace(it.googleQuery).name || splitPlace(it.googleQuery).text)) || it.name;
 function askPlaceHtml(it, i) {
-  if (!needsPlace(it)) return '';
-  return `<div class="ask" data-ask="${i}"><div class="go-label">📍 行き先はこれですか?(押すと決まります)</div>
-    <div class="ask-list"><small>「${esc(it.name)}」で探しています…</small></div>
-    <div class="go-btns"><a href="#" data-askmore="${i}">ほかを探す</a><a href="#" data-asknone="${i}">場所はない</a></div></div>`;
+  if (!asksPlace(it)) return '';
+  const chk = checksPlace(it);
+  return `<div class="ask" data-ask="${i}"><div class="go-label">📍 ${chk ? '前に行った所も候補です(押すと行き先が変わります)' : '行き先はこれですか?(押すと決まります)'}</div>
+    <div class="ask-list"><small>${chk ? '前に行った所を探しています…' : `「${esc(askQuery(it))}」で探しています…`}</small></div>
+    <div class="go-btns"><a href="#" data-askmore="${i}">ほかを探す</a>${chk ? '' : `<a href="#" data-asknone="${i}">場所はない</a>`}</div></div>`;
 }
 // カードが出たら、行き先のない予定の候補を順に探す(地図の検索は1秒に1回までの決まりなので、1件ずつ)
 async function fillAskPlaces() {
@@ -2431,10 +2548,11 @@ async function fillAskPlaces() {
   for (const box of document.querySelectorAll('[data-ask]')) {
     const i = +box.dataset.ask, it = items[i], list = box.querySelector('.ask-list');
     let found = [];
-    try { found = (await findPlaces(it.name, { near: true })).slice(0, 4); } catch (e) {}
+    try { found = await placeCands(it); } catch (e) {}
     box._found = found;
+    if (!found.length && checksPlace(it)) { box.remove(); continue; }   // 印があって、別の前に行った所もない
     list.innerHTML = found.length
-      ? found.map((r, k) => `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${k ? '' : '<span class="badge">いちばん近い</span> '}<b>${esc(r.name)}</b><small>${esc([r.kind, r.addr].filter(Boolean).join('・'))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`).join('')
+      ? found.map((r, k) => `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${candBadge(r, k, found)}<b>${esc(r.name)}</b><small>${esc(candSub(r))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`).join('')
       : '<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small>';
     await new Promise(r => setTimeout(r, 1100));
   }
@@ -2489,7 +2607,7 @@ function bindAskPlaces() {
       // 入力枠の検索シートを「この予定の行き先を決める」形で開く
       const i = +a.dataset.askmore;
       delete $('#findSheet').dataset.here; $('#findSheet').dataset.assign = String(items[i].id);   // 並びが変わっても同じ予定を指すよう、番号でなく id で持つ
-      $('#dQuery').value = items[i].name;
+      $('#dQuery').value = askQuery(items[i]);
       $('#dailyAdd').requestSubmit();
     } else if (a.dataset.asknone && confirm(`「${items[+a.dataset.asknone].name}」は場所のない予定にしますか?(次から聞きません)`)) setEventNoPlace(+a.dataset.asknone);
   });
@@ -2515,7 +2633,7 @@ function restoreAssign() {
   try { a = JSON.parse(store('sessionStorage', ASSIGN_KEY) || 'null'); } catch (e) {}
   if (!a || Date.now() - a.t > ASSIGN_TTL) { saveAssign(null); return false; }
   const k = assignIdx(a.id);
-  if (k == null || !needsPlace(items[k])) { saveAssign(null); return false; }
+  if (k == null || !asksPlace(items[k])) { saveAssign(null); return false; }
   if (a.where === 'pl') {
     openPlanner(null);
     plAssign = a.id;
@@ -2570,12 +2688,12 @@ function plRowHtml(it, i) {
   const badge = it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : '';
   const where = it.lat != null ? `<small>📍 ${esc(it.googleQuery || it.addr || '地図に印あり')}</small>` : it.noPlace ? '<small>場所なし</small>' : '';
   let ask = '';
-  if (needsPlace(it)) {
-    const f = plCands[i];
-    ask = `<div class="pl-cands">${f === undefined ? '<small>行き先の候補を探しています…</small>'
-      : f.length ? f.map((r, k) => `<button type="button" class="pl-cand${k ? '' : ' top'}" data-plcand="${i}:${k}"><span class="pin-l">${LETTERS[k]}</span><span><b>${k ? '' : '<span class="badge">いちばん近い</span> '}${esc(r.name)}</b><small>${esc([r.kind, r.addr].filter(Boolean).join('・'))}${distTxt(r)}</small></span><span class="pl-pick">これ</span></button>`).join('')
-      : '<small>見つかりませんでした</small>'}
-      <div class="pl-acts"><button type="button" data-plmore="${i}">名前を変えて探す</button><button type="button" data-plnone="${i}">場所はない</button></div></div>`;
+  if (asksPlace(it)) {
+    const f = plCands[i], chk = checksPlace(it);
+    if (!(chk && f && !f.length)) ask = `<div class="pl-cands">${f === undefined ? `<small>${chk ? '前に行った所を探しています…' : '行き先の候補を探しています…'}</small>`
+      : f.length ? (chk ? '<small>前に行った所も候補です(押すと行き先が変わります)</small>' : '') + f.map((r, k) => `<button type="button" class="pl-cand${k ? '' : ' top'}" data-plcand="${i}:${k}"><span class="pin-l">${LETTERS[k]}</span><span><b>${candBadge(r, k, f)}${esc(r.name)}</b><small>${esc(candSub(r))}${distTxt(r)}</small></span><span class="pl-pick">これ</span></button>`).join('')
+      : '<small>見つかりませんでした。「名前を変えて探す」で探せます</small>'}
+      <div class="pl-acts"><button type="button" data-plmore="${i}">名前を変えて探す</button>${chk ? '' : `<button type="button" data-plnone="${i}">場所はない</button>`}</div></div>`;
   }
   const vs = visitOf(it)?.s || '';   // done = 行けた・skip = 行けなかった
   const row = plRowInner(it, i, vs, badge, where, ask);
@@ -2614,8 +2732,8 @@ async function fillPlannerCands() {
   fillPlannerCands.busy = true;
   for (let t = 0; !me && t < 15; t++) await sleep(200);
   for (const [i, it] of items.entries()) {
-    if (!needsPlace(it) || plCands[i] !== undefined) continue;
-    try { plCands[i] = (await findPlaces(it.name, { near: true })).slice(0, 4); } catch (e) { plCands[i] = []; }
+    if (!asksPlace(it) || plCands[i] !== undefined) continue;
+    try { plCands[i] = await placeCands(it); } catch (e) { plCands[i] = []; }
     const row = document.querySelector(`[data-plrow="${i}"]`);
     if (row) (row.closest('.pl-sw') || row).outerHTML = plRowHtml(it, i);   // スワイプの外枠ごと描き直す
     drawPlannerMap(plSel === i || plSel == null);
@@ -2645,7 +2763,7 @@ function drawPlannerMap(fit) {
     prev = ll; pts.push(ll); if (plSel === i) selPts.push(ll);
   });
   Object.entries(plCands).forEach(([i, f]) => {
-    if (!items[i] || !needsPlace(items[i])) return;
+    if (!items[i] || !asksPlace(items[i])) return;
     (f || []).forEach((r, k) => {
       const ll = [r.lat, r.lng];
       pin(ll, 'cand' + (plSel === +i ? ' on' : ''), LETTERS[k], 26).on('click', () => selectPlRow(+i));
@@ -3006,7 +3124,7 @@ function setupPlanner() {
     } else if (b.dataset.plmore) {
       const it = items[+b.dataset.plmore];
       plAssign = String(it.id);
-      $('#plQ').value = it.name;
+      $('#plQ').value = askQuery(it);
       saveAssign('pl', it, '');
       plFound = [];
       renderPlanner(false);
@@ -3636,7 +3754,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-fix3';
+const BUILD = '2026-12-05-place4';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

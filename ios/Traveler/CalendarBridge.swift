@@ -116,6 +116,8 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             // 【時刻表】〜【/時刻表】の所だけは渡す(「次の便」を出すため。ほかの説明は渡さない。2026-12-04 Taku)
             if o["description"] == nil, let n = e.notes, let tt = Self.timetable(in: n) { o["description"] = tt }
             if let pp = marks[id] ?? marks[e.calendarItemIdentifier] { o["extendedProperties"] = ["private": pp] }
+            // 「行けた」の印だけ渡す(説明欄そのものは渡さない)。前に行った所を候補に出すため(2026-12-05)
+            if let n = e.notes, n.contains("【トラベラー】行けた") { o["travWent"] = true }
             // 消したのに戻ってきた予定(Google が消すのを受けつけなかった)。ページが知らせる(2026-12-05)
             if !e.hasRecurrenceRules, let x = e.calendarItemExternalIdentifier, let w = watch[x],
                Date().timeIntervalSince1970 - w > 90 { o["travUndeleted"] = true }
