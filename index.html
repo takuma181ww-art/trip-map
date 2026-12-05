@@ -486,6 +486,8 @@
   .drop-pop button[data-drop="fix"] { background: #f0eee9; color: #1d1d1f; }
   .found li { cursor: pointer; flex-direction: column; gap: 2px; }
   .found li b { font-size: 15px; }
+  .badge { white-space: nowrap; flex: none; }   /* 札が縦につぶれない(2026-12-05 探した一覧の「前に入れた所」) */
+  .sheet-wrap .found li > span.badge { align-self: flex-start; width: auto; }   /* 一覧では店名の上の行に(「行の頭の span は 1.4em」の決まりを受けない) */
   .found li small { color: var(--sub); font-size: 12px; line-height: 1.4; }
   .found li.plain b { color: var(--accent); }
   /* ストック(トラベルリストの写し) */
@@ -1938,7 +1940,7 @@ function setupDailyAdd() {
     sheet.hidden = false;
     try { found = await withHist(assign ? assign.name : q, await findPlaces(q), { date: data.date, time: assign?.time, id: assign?.eventId }); } catch (err) { found = []; }
     const g = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
-    ul.innerHTML = found.map((r, k) => `<li data-k="${k}"><b>${r.prev ? candBadge(r, k, found) : ""}${esc(r.name)}</b><small>${esc(r.addr)}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></li>`).join('') +
+    ul.innerHTML = found.map((r, k) => `<li data-k="${k}">${r.prev ? candBadge(r, k, found) : ""}<b>${esc(r.name)}</b><small>${esc(r.addr)}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></li>`).join('') +
       (found.length ? '' : `<li><small>地図の上では見つかりませんでした。${assign ? '名前や住所を変えて探すか、' : '下の「場所なしで足す」か、'}Google マップで探してください。</small></li>`) +
       `<li class="plain" data-k="-1"><b>＋ 場所なしで足す</b><small>「${esc(q)}」をメモとして足す(地図の印は付きません)</small></li>` +
       `<li class="plain" data-g="1"><b>Google マップで探す</b><small>見つからない時に。見つけたら座標(35.68, 139.76 の形)をコピーして上の欄に貼れます</small></li>`;
@@ -1984,7 +1986,7 @@ function setupDailyAdd() {
     try { found = await findNearby(); } catch (err) { found = []; }
     if (sheet.hidden || sheet.dataset.here == null) return;
     ul.dataset.q = ''; ul.dataset.g = `https://www.google.com/maps/search/?api=1&query=${me[0]},${me[1]}`;
-    ul.innerHTML = found.map((r, k) => `<li data-k="${k}"><b>${r.prev ? candBadge(r, k, found) : ""}${esc(r.name)}</b><small>${esc(r.addr)}・約${Math.round(meters({ lat: me[0], lng: me[1] }, r) / 10) * 10}m</small></li>`).join('') +
+    ul.innerHTML = found.map((r, k) => `<li data-k="${k}">${r.prev ? candBadge(r, k, found) : ""}<b>${esc(r.name)}</b><small>${esc(r.addr)}・約${Math.round(meters({ lat: me[0], lng: me[1] }, r) / 10) * 10}m</small></li>`).join('') +
       `<li><small>${found.length ? 'ここにない時は' : '近くのお店が見つかりませんでした。'}上の欄にお店の名前を入れて探してください(ビルの中は位置がずれることがあります)。</small></li>`;
   };
   // シートの中で名前を変えて探し直す(行き先を決める途中でも、そのまま続けられる)
@@ -3916,7 +3918,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-placehist';
+const BUILD = '2026-12-05-placehist2';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
