@@ -1,5 +1,6 @@
 import SwiftUI
 import EventKit
+import WidgetKit
 
 /// 画面と知らせに出す予定。説明欄(notes)は持たない
 struct Ev: Identifiable, Hashable {
@@ -56,11 +57,20 @@ final class CalendarStore: ObservableObject {
                 guard let self else { return }
                 if Date() >= self.quietUntil { self.version += 1 }
                 await Notifier.reschedule()
+                WidgetCenter.shared.reloadAllTimelines()   // ウィジェット・ロック画面の「次の予定」も一緒に書きかえる
             }
         }
     }
 
+    /// iPhone のカレンダーに、Google から新しい予定を取りに行かせる(2026-12-05)。
+    /// Google のアカウントは iPhone が「時々取りに行く」形で、届くまで30分以上かかることがあった(Claude が入れた予定が手で更新するまで出なかった)。
+    /// 開いた時・戻った時・開いている間は数分おき・下に引いた時に呼ぶ。新しいものが届くと EKEventStoreChanged → 画面とウィジェットを読み直す
+    func syncFromGoogle() {
+        if authorized { ek.refreshSourcesIfNecessary() }
+    }
+
     func refresh() async {
+        syncFromGoogle()
         status = EKEventStore.authorizationStatus(for: .event)
         if status == .notDetermined { await requestAccess() }
         version += 1

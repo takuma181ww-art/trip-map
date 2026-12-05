@@ -2,6 +2,7 @@ import Foundation
 import EventKit
 import UserNotifications
 import BackgroundTasks
+import WidgetKit
 
 /// 端末の中で鳴らす知らせ(サーバーなし)
 /// - 朝: 今日の予定のまとめ(「見なかった日だけ」なら、朝の時刻より前に今日の画面を見た日は出さない)
@@ -93,14 +94,19 @@ enum Notifier {
 
     static func scheduleBackgroundRefresh() {
         let r = BGAppRefreshTaskRequest(identifier: refreshID)
-        r.earliestBeginDate = Date().addingTimeInterval(60 * 60)
+        r.earliestBeginDate = Date().addingTimeInterval(15 * 60)   // 前は1時間。実際にいつ動くかは iPhone が決める
         try? BGTaskScheduler.shared.submit(r)
     }
 
     static func handle(_ task: BGAppRefreshTask) {
+        scheduleBackgroundRefresh()   // 次の分も頼んでおく(前は開いて離れた時だけ頼んでいた)
         let work = Task {
+            // アプリを開いていない時も、Google から取りに行かせてウィジェットを書きかえる(2026-12-05)
+            await MainActor.run { CalendarStore.shared.syncFromGoogle() }
+            try? await Task.sleep(for: .seconds(15))
             await reschedule()
             await BandController.refresh()   // 出ている帯の天気を取り直す
+            WidgetCenter.shared.reloadAllTimelines()
             task.setTaskCompleted(success: true)
         }
         task.expirationHandler = { work.cancel() }

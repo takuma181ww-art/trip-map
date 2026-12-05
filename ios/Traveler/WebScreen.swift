@@ -104,7 +104,23 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         }
     }
 
+    /// 開いている間は3分おきに、Google から取りに行かせ、ページにも読み直しを確かめさせる(2026-12-05)。
+    /// 変わっていた時だけページが出し直す(Google 直結の時は iPhone のカレンダーを通らないので、ページが自分で確かめる)
+    private var autoTimer: Timer?
+    func startAutoRefresh() {
+        autoTimer?.invalidate()
+        autoTimer = Timer.scheduledTimer(withTimeInterval: 180, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                CalendarStore.shared.syncFromGoogle()
+                self?.recheck()
+            }
+        }
+    }
+    func stopAutoRefresh() { autoTimer?.invalidate(); autoTimer = nil }
+    func recheck() { web.evaluateJavaScript("window.travRecheck && window.travRecheck()") }
+
     @objc private func reload(_ rc: UIRefreshControl) {
+        CalendarStore.shared.syncFromGoogle()
         web.reload()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { rc.endRefreshing() }
     }

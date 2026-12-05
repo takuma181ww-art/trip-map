@@ -2875,6 +2875,32 @@ window.travCalChanged = () => {
   if (busy) { calChangedWhileBusy = true; return; }
   location.reload();
 };
+// ---- 開いている間も予定を読み直す(2026-12-05 Taku「Claude が入れた予定が30分たっても出ず、下に引いてやっと出た」) ----
+// 前は開いた時に1回読むだけだった。3分おき(画面に出ている時)と、アプリに戻った時に、軽く読んで(名前・時刻・場所だけ)
+// 前と変わっていたら出し直す。日常はページを読み直す(途中の作業があれば travCalChanged が待つ)・月はその月を読み直す
+let recheckSig = null, recheckBusy = false;
+async function calSig() {
+  if (!DAILY || !data?.date || !gcalToken()) return null;
+  const cals = await gcalCalendars();
+  const q = new URLSearchParams({ timeMin: data.date + 'T00:00:00+09:00', timeMax: addDays(data.date, 1) + 'T00:00:00+09:00', singleEvents: 'true', maxResults: '50',
+                                  fields: 'items(id,status,summary,location,start,end)' });   // 説明欄は読まない
+  const lists = await Promise.all(cals.map(c => gapi(`calendars/${encodeURIComponent(c.id)}/events?${q}`).then(r => r.items || [])));
+  return JSON.stringify(lists.flat().filter(e => e.status !== 'cancelled')
+    .map(e => [e.id, e.summary || '', e.location || '', e.start?.dateTime || e.start?.date || '', e.end?.dateTime || e.end?.date || '']).sort());
+}
+window.travRecheck = async () => {
+  if (recheckBusy || document.hidden || navigator.onLine === false) return;
+  recheckBusy = true;
+  try {
+    if (MONTH && gcalToken()) { if (Date.now() - mData.at > 60000) await monthLoad(); return; }
+    const s = await calSig();
+    if (s == null) return;
+    if (recheckSig == null || s === recheckSig) { recheckSig = s; return; }
+    recheckSig = s;
+    window.travCalChanged();
+  } catch (e) {} finally { recheckBusy = false; }
+};
+setInterval(() => window.travRecheck(), 180000);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LETTERS = 'ABCDEFGH';
 const distTxt = r => me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : '';
@@ -3976,7 +4002,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-places30d';
+const BUILD = '2026-12-05-autoreload';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
@@ -3987,7 +4013,7 @@ async function checkNewBuild() {
     location.replace(location.pathname + '?' + q + location.hash);
   } catch (e) {}
 }
-main().catch(e => { const c = $('#cards'); if (c && !c.children.length) c.innerHTML = '<p id="error">画面を出せませんでした。下に引いて読み直してください(' + esc(String(e && e.message || e)) + ')</p>'; }).finally(checkNewBuild);   // 白いままにしない(2026-12-05)
+main().catch(e => { const c = $('#cards'); if (c && !c.children.length) c.innerHTML = '<p id="error">画面を出せませんでした。下に引いて読み直してください(' + esc(String(e && e.message || e)) + ')</p>'; }).finally(() => { checkNewBuild(); setTimeout(() => window.travRecheck(), 3000); });   // 白いままにしない(2026-12-05)・読み直しの元を取っておく
 // 開きっぱなしでも、画面に戻ってきた時に新しい版を確かめる(2026-11-19。開いた時だけだと、開いたままの iPhone が古い版のままだった)
 let lastBuildCheck = Date.now();
 document.addEventListener('visibilitychange', () => {
@@ -3997,8 +4023,8 @@ document.addEventListener('visibilitychange', () => {
     gcalConnect(true);
     return;
   }
-  // 月の画面: 戻ってきた時、読んでから10分たっていたら読み直す
-  if (document.visibilityState === 'visible' && MONTH && gcalToken() && Date.now() - mData.at > 600000) monthLoad();
+  // 戻ってきた時は予定を読み直す(変わっていたら出し直す。前は月の画面だけ・10分たった時だけだった)
+  if (document.visibilityState === 'visible') window.travRecheck();
   if (document.visibilityState !== 'visible' || Date.now() - lastBuildCheck < 60000) return;
   lastBuildCheck = Date.now();
   store('sessionStorage', 'build-reload', '');   // 戻ってきた時は、前に読み直した版でももう一度比べる

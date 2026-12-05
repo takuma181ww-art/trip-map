@@ -61,7 +61,8 @@ struct WxProvider: TimelineProvider {
             let entries = times.sorted().map { t in
                 WxEntry(date: t, snap: s, evs: evs, swap: swap && t < bandEnd)
             }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
+            // 15分ごとに予定を読み直す(前は30分。カレンダーが変わった時はアプリからも書きかえを頼む)
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
         }
     }
 }

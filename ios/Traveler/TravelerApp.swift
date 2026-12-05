@@ -32,6 +32,7 @@ struct TravelerApp: App {
             switch p {
             case .active:
                 WebHost.shared.pageShown()
+                WebHost.shared.startAutoRefresh()
                 Task {
                     await store.refresh()
                     await Notifier.reschedule()
@@ -42,6 +43,7 @@ struct TravelerApp: App {
                 }
             case .background:
                 WebHost.shared.pageHidden()
+                WebHost.shared.stopAutoRefresh()
                 Notifier.scheduleBackgroundRefresh()
             case .inactive:
                 WebHost.shared.pageHidden()
