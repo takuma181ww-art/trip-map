@@ -306,7 +306,7 @@
   #toast {
     position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 60px); transform: translateX(-50%);
     background: rgba(30,30,32,.92); color: #fff; padding: 8px 14px; border-radius: 10px;
-    font-size: 13px; z-index: 1000; opacity: 0; transition: opacity .25s; pointer-events: none;
+    font-size: 16px; font-weight: 700; z-index: 3200; opacity: 0; transition: opacity .25s; pointer-events: none;   /* 1日の予定の画面(2600)や窓の上にも出す 2026-12-05 */
     max-width: calc(100% - 32px); text-align: center;
   }
   #toast.show { opacity: 1; }
@@ -421,6 +421,23 @@
   .pl-drag.off { cursor: default; touch-action: auto; font-size: 18px; font-weight: 800; }
   .pl-row.done .pl-drag.off { color: #2f9e44; }
   #plRows.drop-end { box-shadow: 0 3px 0 var(--accent); }
+  /* 左にスワイプで「削除」(2026-12-05)。赤いボタンは行の後ろに隠れていて、行がずれると見える */
+  .pl-sw { position: relative; }
+  .pl-sw > .pl-row { position: relative; z-index: 1; touch-action: pan-y; transition: transform .2s ease; }
+  .pl-sw.moving > .pl-row, .pl-sw > .pl-row.dragging { transition: none; }
+  .pl-sw:has(> .pl-row.dragging) { z-index: 5; }   /* ≡ で動かす行は、ほかの行の上に出す(包みを足して下にもぐっていた 2026-12-05) */
+  .pl-del { position: absolute; top: 0; right: 0; bottom: 8px; width: 96px; z-index: 0; border: 0; border-radius: 12px; background: #e03131; color: #fff;
+    font-family: inherit; font-size: 18px; font-weight: 800; visibility: hidden; }
+  .pl-sw.open .pl-del, .pl-sw.moving .pl-del { visibility: visible; }
+  #undoBars { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 12px); z-index: 3100; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .undo-bar { pointer-events: auto; display: flex; align-items: center; gap: 10px; background: rgba(30,30,32,.95); color: #fff; border-radius: 14px; padding: 12px 14px; font-size: 17px; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+  .undo-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .undo-bar button { flex: 0 0 auto; border: 0; border-radius: 10px; padding: 10px 14px; background: #ffd43b; color: #222; font-family: inherit; font-size: 17px; font-weight: 800; }
+  #delSheet h2 { font-size: 22px; }
+  #delSheet p { font-size: 18px; line-height: 1.5; margin: 6px 0; }
+  #delSheet .warn { color: #c92a2a; font-weight: 800; }
+  #delSheet .row button { font-size: 18px; padding: 14px; }
+  #delSheet .row button.danger { background: #e03131; color: #fff; }
   .pl-time small { display: block; font-size: 11px; font-weight: 700; color: var(--accent); line-height: 1.3; }
   .after-l { font-size: 14px; font-weight: 800; color: var(--accent); }
   .pl-time { flex: 0 0 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -679,6 +696,15 @@
     <div id="plMap"></div>
   </div>
 </div>
+<!-- 予定を消す前の確かめ(ゲストのいる予定・共有のカレンダーの予定だけ。2026-12-05) -->
+<div id="delSheet" class="sheet-wrap" hidden>
+  <div class="sheet" role="alertdialog" aria-labelledby="delTitle">
+    <h2 id="delTitle"></h2>
+    <div id="delBody"></div>
+    <div class="row"><button type="button" data-act="close">やめる</button><button type="button" class="danger" id="delGo">消す</button></div>
+  </div>
+</div>
+<div id="undoBars" aria-live="polite"></div>
 <div id="stockSheet" class="sheet-wrap" hidden>
   <div class="sheet" role="dialog" aria-label="ストックから足す">
     <h2>ストックから足す</h2>
@@ -731,7 +757,7 @@ const hm = t => t.replace(/^0/, '');
 function toast(msg) {
   const el = $('#toast');
   el.textContent = msg; el.classList.add('show');
-  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2600);
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), Math.max(2600, String(msg).length * 130));   // 長い知らせは長めに出す(2026-12-05)
 }
 
 // NAVER はアプリを直接開くのがいちばん確実(座標で場所を指せる)。
@@ -2265,6 +2291,7 @@ async function gcalCalendars() {
   const r = await gapi('users/me/calendarList?minAccessRole=reader');
   return (r.items || []).filter(c => !/#(holiday|contacts|weather)@/.test(c.id) && !c.hidden).map(c => ({
     id: c.id, primary: !!c.primary, canWrite: c.accessRole === 'owner' || c.accessRole === 'writer',
+    shared: !IN_APP && c.accessRole === 'writer',   // ほかの人のカレンダーを書ける(共有)。アプリでは見分けられないので名前(ファミリー)だけで見る
     label: c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー')
   }));
 }
@@ -2311,6 +2338,10 @@ async function gcalDay(date) {
     if (pp.after) it.after = pp.after;   // 「◯◯のあと」の予定(前の予定の id)
     it.pp = { ...pp };                   // 書き戻す時に、ほかの印(位置など)を消さないため
     it.eventId = e.id; it.canWrite = c.canWrite; it.noPlace = pp.noPlace === '1';
+    // 消す前の確かめ用(2026-12-05): ほかの参加者の数・自分が主催か・共有のカレンダーか
+    it.guests = (e.attendees || []).filter(a => !a.self && !a.resource).length;
+    it.host = !e.attendees?.length || !!e.organizer?.self;
+    it.shared = c.label === 'ファミリー' || !!c.shared;
     it.desc = e.description || '';
     // 行けた・保留を端末とカレンダーでそろえる: まだ書いていない端末の記録はカレンダーへ。書いたあとでカレンダーが変わっていたら(ほかの端末で押した)カレンダーに合わせる
     { const all = loadVisits(), vid = visitId(date, it), lv = all[vid], rv = pp.visit || '';
@@ -2438,7 +2469,8 @@ function openPlanner(focus = null) {
   startWatch();
   setTimeout(() => { plMap.invalidateSize(); renderPlanner(); }, 60);
 }
-function closePlanner() {
+async function closePlanner() {
+  await flushPendingDels();   // 「元に戻す」を待っている分は、閉じる時にその場で消す(読み直しで取りやめにならないよう先に)
   $('#planner').hidden = true;
   if (plDirty) location.href = dailyHref(data.date);   // 足した・決めたものをいつもの画面にも出す
 }
@@ -2454,6 +2486,12 @@ function plRowHtml(it, i) {
       <div class="pl-acts"><button type="button" data-plmore="${i}">名前を変えて探す</button><button type="button" data-plnone="${i}">場所はない</button></div></div>`;
   }
   const vs = visitOf(it)?.s || '';   // done = 行けた・skip = 行けなかった
+  const row = plRowInner(it, i, vs, badge, where, ask);
+  // 書けるカレンダーの予定だけ、左にスワイプで「削除」(行きたい場所・読むだけのカレンダーは出さない。2026-12-05)
+  return canSwipeDel(it) ? `<div class="pl-sw" data-plsw="${i}"><button type="button" class="pl-del" data-pldel="${i}" tabindex="-1">削除</button>${row}</div>` : row;
+}
+const canSwipeDel = it => !!(it?.gcal && it.canWrite && it.eventId);
+function plRowInner(it, i, vs, badge, where, ask) {
   return `<div class="pl-row${plSel === i ? ' on' : ''}${vs ? ' fin ' + vs : ''}" data-plrow="${i}">${vs ? `<span class="pl-drag off" aria-hidden="true">${vs === 'done' ? '✓' : DAILY ? '⏸' : '✕'}</span>` : `<span class="pl-drag" data-drag="${i}" aria-label="ドラッグで並べかえ">≡</span>`}<div class="pl-time">${it.no ? `<span class="pl-no">${it.no}</span>` : ''}${it.time && !timeLabel(it) ? `<span class="pl-hm">${hm(it.time)}</span>` : it.no ? '' : '—'}</div>
     <div class="pl-main"><div class="pl-name">${badge}${esc(it.name)}</div>${where}${ask}</div></div>`;
 }
@@ -2484,7 +2522,7 @@ async function fillPlannerCands() {
     if (!needsPlace(it) || plCands[i] !== undefined) continue;
     try { plCands[i] = (await findPlaces(it.name)).slice(0, 4); } catch (e) { plCands[i] = []; }
     const row = document.querySelector(`[data-plrow="${i}"]`);
-    if (row) row.outerHTML = plRowHtml(it, i);
+    if (row) (row.closest('.pl-sw') || row).outerHTML = plRowHtml(it, i);   // スワイプの外枠ごと描き直す
     drawPlannerMap(plSel === i || plSel == null);
   }
   fillPlannerCands.busy = false;
@@ -2686,8 +2724,154 @@ async function moveItem(from, to) {
   plDirty = true; plCands = {}; plSel = null;
   renderPlanner(false);
 }
+// ---- 左にスワイプで予定を消す(2026-12-05 Taku「iPhone のよくある形に」・消し方は B) ----
+// ・ふつうの予定: 確かめずにすぐ隠し、下に5秒「元に戻す」。5秒たってから本当に消す(続けて消しても1件ずつ戻せる)
+// ・ゲストのいる予定・ファミリー(共有)の予定: 先に確かめの窓(戻せない)。消すと決めたらすぐ消す
+// ・5秒の間にアプリを閉じた・ページを離れた時は、安全な方として「消さない」(取りやめ。戻った時に知らせる)。
+//   「閉じる」でこの画面を閉じた時は、待っている分をその場で消す(消すつもりで押したものなので)
+// ・消すのは書けるカレンダーの予定だけ。行きたい場所(トラベルリスト)・読むだけのカレンダー(祝日など)は出さない
+const DEL_OPEN = 96, DEL_WAIT = 5000;
+const pendingDels = [];   // { it, timer, bar }
+function closeSwipes(except) {
+  document.querySelectorAll('.pl-sw.open').forEach(w => { if (w !== except) { w.classList.remove('open'); w.querySelector('.pl-row').style.transform = ''; } });
+}
+function setupPlSwipe() {
+  const box = $('#plRows');
+  let s = null, justSwiped = 0;
+  box.addEventListener('pointerdown', e => {
+    const w = e.target.closest('.pl-sw');
+    if (!w || e.target.closest('[data-drag],.pl-del') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    closeSwipes(w);
+    s = { w, row: w.querySelector('.pl-row'), x0: e.clientX, y0: e.clientY, base: w.classList.contains('open') ? -DEL_OPEN : 0, on: false, id: e.pointerId };
+  });
+  box.addEventListener('pointermove', e => {
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+    if (!s.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }   // たての動き(スクロール)はさわらない
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.5) return;          // 横に少し動いてから始める
+      s.on = true; s.w.classList.add('moving');
+      try { s.row.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    const x = Math.max(-DEL_OPEN * 1.6, Math.min(0, s.base + dx));
+    s.row.style.transform = `translateX(${x}px)`;
+    s.x = x;
+  });
+  const end = e => {
+    if (!s || e.pointerId !== s.id) return;
+    const { w, row, on, x } = s;
+    s = null;
+    if (!on) return;
+    w.classList.remove('moving');
+    justSwiped = Date.now();
+    const open = x < -DEL_OPEN / 2;   // 半分より引いたら開いたまま・少しだけなら戻る
+    w.classList.toggle('open', open);
+    row.style.transform = open ? `translateX(${-DEL_OPEN}px)` : '';
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  // スワイプした直後の「押した」は、行を選ぶ・ボタンを押すにしない
+  $('#planner').addEventListener('click', e => {
+    if (Date.now() - justSwiped < 350) { e.stopPropagation(); e.preventDefault(); return; }
+    const del = e.target.closest('[data-pldel]');
+    if (del) { e.stopPropagation(); e.preventDefault(); askDelete(+del.dataset.pldel); return; }
+    if (!e.target.closest('.pl-sw.open')) closeSwipes();
+    else if (!e.target.closest('.pl-del')) { e.stopPropagation(); closeSwipes(); }   // 開いた行を押したら閉じるだけ
+  }, true);
+  $('#delSheet').addEventListener('click', e => {
+    if (e.target.id === 'delSheet' || e.target.closest('button')?.dataset.act === 'close') { $('#delSheet').hidden = true; closeSwipes(); }
+  });
+  $('#delGo').addEventListener('click', () => {
+    const it = $('#delSheet')._it;
+    $('#delSheet').hidden = true;
+    if (it) hideAndDelete(it, false);
+  });
+  // 5秒の間にアプリを閉じた・ほかのアプリへ移った → 消さずに取りやめ(安全な方)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelPendingDels('途中でアプリを閉じたので'); });
+  window.addEventListener('pagehide', () => cancelPendingDels('途中でページを離れたので'));
+  window.travHidden = () => cancelPendingDels('途中でアプリを閉じたので');   // アプリから呼ぶ(WKWebView には visibilitychange が来ないため)
+  const was = store('sessionStorage', 'del-cancelled');   // ページごと閉じた時の知らせは、次に開いた時に出す
+  if (was) { store('sessionStorage', 'del-cancelled', ''); setTimeout(() => toast(was), 800); }
+}
+// 消す前の確かめが要るか。要る時は窓の文を返す
+function delWarn(it) {
+  const lines = [];
+  if (it.guests > 0 && it.host) lines.push(`招待した <b>${it.guests}人</b> に取り消しが届きます。`);
+  else if (it.guests > 0) lines.push('招待された予定です。あなたのカレンダーから消え、主催の人には「欠席」と伝わることがあります。');
+  if (it.shared) lines.push(it.cal === 'ファミリー' ? '<b>ファミリーのカレンダー</b>の予定です。奥さんのカレンダーからも消えます。' : '<b>共有のカレンダー</b>の予定です。ほかの人のカレンダーからも消えます。');
+  return lines;
+}
+function askDelete(i) {
+  const it = items[i];
+  if (!canSwipeDel(it)) return;
+  const warn = delWarn(it);
+  if (!warn.length) { hideAndDelete(it, true); return; }
+  $('#delTitle').textContent = `「${it.name}」を消しますか?`;
+  $('#delBody').innerHTML = warn.map(t => `<p>${t}</p>`).join('') + '<p class="warn">消すと戻せません。</p>';
+  $('#delSheet')._it = it;
+  $('#delSheet').hidden = false;
+}
+// 画面から隠す(undo=true なら5秒「元に戻す」を出してから消す)
+function hideAndDelete(it, undo) {
+  const at = items.indexOf(it);
+  if (at < 0) return;
+  items.splice(at, 1);
+  sortDay(items);
+  plDirty = true; plCands = {}; plSel = null;
+  renderPlanner(false);
+  if (!undo) { reallyDelete(it); return; }
+  const bar = document.createElement('div');
+  bar.className = 'undo-bar';
+  bar.innerHTML = `<span>「${esc(it.name)}」を消しました</span><button type="button">元に戻す</button>`;
+  const p = { it, bar };
+  p.timer = setTimeout(() => { dropPending(p); reallyDelete(it); }, DEL_WAIT);
+  bar.querySelector('button').addEventListener('click', () => {
+    clearTimeout(p.timer); dropPending(p);
+    items.push(it); sortDay(items); plCands = {}; renderPlanner(false);
+    toast(`「${it.name}」を戻しました`);
+  });
+  pendingDels.push(p);
+  $('#undoBars').appendChild(bar);
+}
+function dropPending(p) {
+  const k = pendingDels.indexOf(p);
+  if (k >= 0) pendingDels.splice(k, 1);
+  p.bar.remove();
+}
+async function reallyDelete(it) {
+  try {
+    // ゲストのいる自分の予定は、Google から取り消しを送る(アプリは iPhone のカレンダーが送る)
+    const q = it.guests > 0 && it.host ? '?sendUpdates=all' : '';
+    await gapi(`calendars/${encodeURIComponent(it.calId)}/events/${encodeURIComponent(it.eventId)}${q}`, { method: 'DELETE' });
+  } catch (err) {
+    if (/gcal (404|410)/.test(err.message)) return;   // もうない(ほかの所で消えた)= 消せたのと同じ
+    toast(err.auth ? 'カレンダーとのつながりが切れたので、消せませんでした' : `「${it.name}」を消せませんでした`);
+    if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); }
+  }
+}
+// 待っている分をその場で消す(「閉じる」で画面を閉じた時)
+function flushPendingDels() {
+  return Promise.all(pendingDels.splice(0).map(p => { clearTimeout(p.timer); p.bar.remove(); return reallyDelete(p.it); }));
+}
+// 待っている分を取りやめる(アプリを閉じた時)。消さずに戻し、戻ってきた時に知らせる
+function cancelPendingDels(why) {
+  if (!pendingDels.length) return;
+  const names = pendingDels.map(p => p.it.name);
+  for (const p of pendingDels.splice(0)) { clearTimeout(p.timer); p.bar.remove(); items.push(p.it); }
+  sortDay(items); plCands = {};
+  if (!$('#planner').hidden) renderPlanner(false);
+  const msg = `${why}「${names.join('」「')}」は消していません`;
+  store('sessionStorage', 'del-cancelled', msg);
+  document.addEventListener('visibilitychange', function back() {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', back);
+    store('sessionStorage', 'del-cancelled', '');
+    toast(msg);
+  });
+}
 function setupPlanner() {
   setupPlDrag();
+  setupPlSwipe();
   $('#plClose').addEventListener('click', closePlanner);
   $('#plAdd').addEventListener('submit', async e => {
     e.preventDefault();
@@ -3339,7 +3523,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-04-tt-app';
+const BUILD = '2026-12-05-swipe-del';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

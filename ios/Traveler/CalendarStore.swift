@@ -45,10 +45,16 @@ final class CalendarStore: ObservableObject {
 
     var authorized: Bool { status == .fullAccess }
 
+    /// ページ自身が書いた(消した・動かした)直後は、ページを読み直さない(2026-12-05)。
+    /// 読み直すと開いている「1日の予定」が閉じ、「元に戻す」を待っている予定が取りやめになるため
+    private var quietUntil = Date.distantPast
+    func quietReload() { quietUntil = Date().addingTimeInterval(3) }
+
     private init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: ek, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                self?.version += 1
+                guard let self else { return }
+                if Date() >= self.quietUntil { self.version += 1 }
                 await Notifier.reschedule()
             }
         }

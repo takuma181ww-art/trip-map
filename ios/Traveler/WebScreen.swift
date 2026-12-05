@@ -44,6 +44,31 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             e.title = "試しの予定"; e.location = "東京駅"; e.notes = "説明欄(出てはいけない)"
             e.startDate = Date().addingTimeInterval(-3600); e.endDate = Date().addingTimeInterval(600)
             try? ek.save(e, span: .thisEvent, commit: true)
+            // スワイプで消す確かめ用(2026-12-05): 「ファミリー」のカレンダーの予定も1つ
+            let fam = ek.calendars(for: .event).first { $0.title == "ファミリー" } ?? {
+                let c = EKCalendar(for: .event, eventStore: ek)
+                c.title = "ファミリー"; c.source = ek.defaultCalendarForNewEvents?.source
+                try? ek.saveCalendar(c, commit: true)
+                return c
+            }()
+            let f = EKEvent(eventStore: ek)
+            f.calendar = fam; f.title = "試しのファミリー予定"
+            f.startDate = Date().addingTimeInterval(1800); f.endDate = Date().addingTimeInterval(3600)
+            try? ek.save(f, span: .thisEvent, commit: true)
+        }
+        // 試し用(シミュレータだけ): `-debugNoGeo 1` で位置を聞かない(押す道具がなく、位置の窓が消せないため)
+        if UserDefaults.standard.bool(forKey: "debugNoGeo") {
+            uc.addUserScript(WKUserScript(source: "Geolocation.prototype.watchPosition=function(){return 0};Geolocation.prototype.getCurrentPosition=function(a,b){b&&b({code:1})};",
+                                          injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        // 試し用(シミュレータだけ): アプリの tmp/debug.js を置くと、ページで1回動かして消す(画面を押す道具の代わり)
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            let u = FileManager.default.temporaryDirectory.appendingPathComponent("debug.js")
+            guard let js = try? String(contentsOf: u, encoding: .utf8) else { return }
+            try? FileManager.default.removeItem(at: u)
+            self?.web.evaluateJavaScript(js) { r, e in
+                try? "\(r ?? "")\(e.map { " ERR \($0)" } ?? "")".write(to: u.deletingLastPathComponent().appendingPathComponent("debug.out"), atomically: true, encoding: .utf8)
+            }
         }
         #endif
     }
@@ -65,6 +90,10 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
 
     func reloadPage() { web.reload() }
+
+    /// アプリを離れる時にページへ伝える(2026-12-05)。WKWebView の中では visibilitychange が届かず、
+    /// 「元に戻す」を待っている予定が、離れている間に消えてしまうため。ページは待っている分を取りやめる(消さない)
+    func pageHidden() { web.evaluateJavaScript("window.travHidden && window.travHidden()") }
 
     @objc private func reload(_ rc: UIRefreshControl) {
         web.reload()

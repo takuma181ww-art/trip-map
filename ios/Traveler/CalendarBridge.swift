@@ -49,6 +49,7 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         if parts.count == 3, method == "GET" { return ["items": events(calId: calId, q: q)] }
         if parts.count == 3, method == "POST" { return try create(calId: calId, body: body) }
         if parts.count == 4, method == "PATCH" { return try patch(id: parts[3], body: body) }
+        if parts.count == 4, method == "DELETE" { return try remove(id: parts[3]) }
         throw Err.notFound
     }
 
@@ -114,6 +115,11 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             // 【時刻表】〜【/時刻表】の所だけは渡す(「次の便」を出すため。ほかの説明は渡さない。2026-12-04 Taku)
             if o["description"] == nil, let n = e.notes, let tt = Self.timetable(in: n) { o["description"] = tt }
             if let pp = marks[id] ?? marks[e.calendarItemIdentifier] { o["extendedProperties"] = ["private": pp] }
+            // ゲストのいる予定は、消す前に確かめるため「自分が主催か・ほかに何人いるか」だけ渡す(名前やメールは渡さない。2026-12-05)
+            if let ps = e.attendees, !ps.isEmpty {
+                o["attendees"] = ps.map { ["self": $0.isCurrentUser, "organizer": $0.participantRole == .chair] }
+                o["organizer"] = ["self": e.organizer?.isCurrentUser ?? false]
+            }
             return o
         }
     }
@@ -205,6 +211,18 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         guard e.calendar.allowsContentModifications else { throw Err.readOnly }
         apply(rest, to: e)
         try ek.save(e, span: .thisEvent, commit: true)
+        return ["id": id]
+    }
+
+    /// 予定を消す(日常のカードを左にスワイプ → 削除。2026-12-05 Taku)。繰り返しの予定は「この回だけ」
+    /// iPhone のカレンダーから消えると、Google カレンダー本体にも同期で消える
+    private func remove(id: String) throws -> Any {
+        guard let e = find(id) else { return ["id": id] }   // もうない(ほかの所で消えた)= 消せたのと同じ
+        guard e.calendar.allowsContentModifications else { throw Err.readOnly }
+        store.quietReload()   // ページはもう隠している。読み直すと「元に戻す」を待つほかの予定が取りやめになる
+        try ek.remove(e, span: .thisEvent, commit: true)
+        var all = Self.marks(); all[id] = nil
+        UserDefaults.standard.set(all, forKey: Self.ppKey)
         return ["id": id]
     }
 

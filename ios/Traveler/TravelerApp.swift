@@ -28,7 +28,10 @@ struct TravelerApp: App {
                     await Notifier.reschedule()
                 }
             case .background:
+                WebHost.shared.pageHidden()
                 Notifier.scheduleBackgroundRefresh()
+            case .inactive:
+                WebHost.shared.pageHidden()
             default:
                 break
             }
