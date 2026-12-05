@@ -2420,13 +2420,21 @@ async function gapi(path, opt = {}) {
   if (!res.ok) throw new Error('gcal ' + res.status);
   return res.status === 204 ? null : res.json();
 }
+// カレンダーの札。名前に「ファミリー」「家族」「family」が入っていれば、メインでもファミリー(2026-12-05)
+// 奥さんの iPhone: Google の共有「ファミリー カレンダー」が iPhone の既定のカレンダーになっていて、
+// アプリは既定=メイン(primary)と見るので、先にメインを見ると「個人」の札になっていた
+function calLabelOf(c) {
+  const name = c.summaryOverride || c.summary || '';
+  if (/ファミリー|家族|family/i.test(name)) return 'ファミリー';
+  return c.primary ? '個人' : (name || 'カレンダー');
+}
 // 祝日・誕生日などは出さない。名前は「個人」(自分のメイン)・「ファミリー」・それ以外はカレンダーの名前
 async function gcalCalendars() {
   const r = await gapi('users/me/calendarList?minAccessRole=reader');
   return (r.items || []).filter(c => !/#(holiday|contacts|weather)@/.test(c.id) && !c.hidden).map(c => ({
     id: c.id, primary: !!c.primary, canWrite: c.accessRole === 'owner' || c.accessRole === 'writer',
     shared: (!IN_APP || GDIRECT) && c.accessRole === 'writer',   // ほかの人のカレンダーを書ける(共有)。アプリでは見分けられないので名前(ファミリー)だけで見る
-    label: c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー')
+    label: calLabelOf(c)
   }));
 }
 // 予定の場所(文字)から地図の位置を探す。見つけた位置は端末に覚えて、同じ場所を何度も探さない
@@ -3497,7 +3505,7 @@ async function monthRead(y, m) {
   for (const x of lists) for (const e of x?.ev || []) {
     if (e.status === 'cancelled') continue;
     const c = x.c, name = e.summary || '(名前なし)';
-    const calLabel = c.primary ? '個人' : /ファミリー|family/i.test(c.summary || '') ? 'ファミリー' : (c.summaryOverride || c.summary || 'カレンダー');
+    const calLabel = calLabelOf(c);
     // 色は 1) 言葉で決まる種類(event-kinds.json) 2) Google で予定に塗った色 3) カレンダーの色 の順
     const kind = evKind(name, e.location);
     const col = kind ? [kind.col, kind.name] : M_EVCOL[e.colorId];
@@ -3924,7 +3932,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-safe1';
+const BUILD = '2026-12-05-famlabel';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
