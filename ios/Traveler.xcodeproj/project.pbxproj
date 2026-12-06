@@ -259,7 +259,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "トラベラー";
+				INFOPLIST_KEY_CFBundleDisplayName = "TakuVLOG Traveler";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "今日・明日・月の予定を大きな字で出し、朝と前の晩に知らせるため、カレンダーを読みます。声で言った予定をカレンダーに入れるためにも使います。予定の説明欄は、【時刻表】と書いた所だけ「次の便」に使います。";
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "声で言った予定をカレンダーに入れるために使います。";
@@ -296,7 +296,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "トラベラー";
+				INFOPLIST_KEY_CFBundleDisplayName = "TakuVLOG Traveler";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.travel";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "今日・明日・月の予定を大きな字で出し、朝と前の晩に知らせるため、カレンダーを読みます。声で言った予定をカレンダーに入れるためにも使います。予定の説明欄は、【時刻表】と書いた所だけ「次の便」に使います。";
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "声で言った予定をカレンダーに入れるために使います。";
