@@ -366,6 +366,7 @@
   }
   .badge.fam { color: #fff; background: #2f9e44; }
   .badge.prev { color: #fff; background: #7048e8; }
+  .namefix { display: block; font-size: 11px; font-weight: 600; color: var(--sub); margin-top: 2px; }
   /* カードの場所名と住所(2026-12-05) */
   .place-line { margin: 4px 0 2px; font-size: 15px; line-height: 1.4; color: var(--sub, #666); }
   .place-line b { color: var(--text, #222); font-size: 16px; margin-right: 6px; }
@@ -916,7 +917,7 @@ function cardHtml(it, i) {
       ${it.gcal ? `<a class="shift-btn" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">カレンダー</a>`
         : DAILY || it.local ? `<button class="shift-btn" type="button" data-del="${i}">消す</button>` : shiftBtn(i, 'ここから再開')}
     </div>
-    <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}</div>
+    <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}${nameFixNote(it)}</div>
     ${placeLineHtml(it)}
     <div class="memo">${memoHtml(it.memo)}</div>
     ${ttHtml(it, i)}
@@ -2581,7 +2582,11 @@ async function gcalDay(date) {
         saveVisits(all);
       } }
     // 読むだけのカレンダーで選んだ行き先は、端末に覚えたものを使う
+    // 予定名を場所の正しい名前に合わせた印(2026-12-07)。30日だけ小さく出す
+    if (pp.nameFix && !(pp.nameFixAt && Date.now() - Date.parse(pp.nameFixAt) > NAMEFIX_SHOW)) it.nameFix = pp.nameFix;
     const own = !e.location && loadPlaceFix()[e.id];
+    // 読むだけのカレンダーは名前を書きかえられないので、この端末の表示だけ正しい名前にする(元の名前のままの時だけ)
+    if (own?.name && own.from === it.name) { it.name = own.name; it.nameFix = own.from; }
     if (own) { if (own.lat == null) it.noPlace = true; else { it.lat = own.lat; it.lng = own.lng; it.googleQuery = own.q; it.exact = !!own.exact; it.pinFixed = true; } }
     if (e.travWent) it.went = true;   // アプリ: 説明欄に「【トラベラー】行けた」がある(説明欄そのものは渡さない)
     if (e.location) {
@@ -2774,20 +2779,102 @@ function askPlaceOk(place, head, yes = '入れる') {
     d.querySelector('[data-po="yes"]').focus();
   });
 }
+// ---- 予定名を場所の正しい名前に合わせる(2026-12-07 Takuさん) ----
+// 声で「渡辺歯科」と入れた予定に、履歴から「ワタナベ歯科医院 横浜市都筑区…」を入れても、予定名は「渡辺歯科」のままだった。
+// 場所の名前がはっきりしている時だけ、予定名の中の「同じ所を指す言葉」(施設の種類の言葉が同じで、その前の名前の読みが同じ)を
+// 場所の名前に置きかえる。「定期検診」などほかの言葉は残す。読みはアプリの中の辞書で(渡辺 → watanabe・ワタナベ → watanabe)。
+// アプリでない時・古いアプリでは、かなの違い(わたなべ/ワタナベ)だけ合わせ、漢字とかなの違いは直さない(あいまいなものはいじらない)
+const NAMEFIX_SHOW = 30 * 86400e3;
+const FAC_GROUPS = [
+  ['歯科', '歯医者', 'デンタルクリニック', 'デンタル'], ['眼科'], ['耳鼻咽喉科', '耳鼻科'], ['皮膚科'], ['小児科'], ['整形外科'], ['産婦人科', '婦人科'],
+  ['心療内科'], ['内科'], ['外科'], ['整骨院', '接骨院'], ['動物病院'], ['病院', '医院', 'クリニック', '診療所'],
+  ['美容室', '美容院', 'ヘアサロン'], ['薬局', 'ドラッグストア'], ['保育園'], ['幼稚園'], ['銀行'], ['郵便局'], ['図書館'],
+  ['市役所'], ['区役所'], ['町役場'], ['ジム'], ['教室'], ['スクール'], ['ホテル'], ['旅館'], ['温泉'], ['神社'], ['寺'], ['公園'], ['駅']
+].map(g => g.slice().sort((a, b) => b.length - a.length));
+const FAC_TAIL = /^(医院|病院|クリニック|診療所|センター)/;
+const PLACE_CORP = /^(?:医療法人|社会医療法人|一般社団法人|一般財団法人|株式会社|有限会社)[^\s]*\s+/;
+const nfk = t => String(t || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+const kanaKey = t => nfk(t).toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s・･.\-]/g, '');
+const romaKey = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '')
+  .replace(/ou/g, 'o').replace(/oo/g, 'o').replace(/uu/g, 'u').replace(/nn/g, 'n');
+const readCache = new Map();
+// 読み(ローマ字)。アプリだけ。古いアプリ・ページだけの時は null
+async function readings(list) {
+  if (!IN_APP) return null;
+  const need = [...new Set(list.filter(t => !readCache.has(t)))];
+  if (need.length) {
+    let r = null;
+    try { r = await Promise.race([appAsk({ path: 'reading', method: 'POST', body: JSON.stringify({ texts: need }) }), new Promise(ok => setTimeout(() => ok(null), 1500))]); } catch (e) {}
+    if (!Array.isArray(r) || r.length !== need.length) return null;
+    need.forEach((t, k) => readCache.set(t, String(r[k] || '')));
+  }
+  return list.map(t => readCache.get(t));
+}
+// 場所の名前が「正しい表記」と言えるか: 名前があり、住所・番地・座標の文字ではなく、場所(住所か位置)が決まっている
+function placeNameSure(place) {
+  const n = nfk(place?.name);
+  if (!n || n.length < 2 || place.lat == null) return false;
+  if (PREF_RE.test(n) || /^\d|丁目|番地|\d+-\d+|^[-\d.,\s]+$/.test(n)) return false;
+  return !!(place.addr || place.exact || place.prev);
+}
+// 予定名をどう直すか。直さない時は null。返すのは { name: 直したあとの予定名, from: 置きかえた言葉, to: 場所の名前 }
+async function nameFixFor(eventName, place, readFn = readings) {
+  if (!placeNameSure(place)) return null;
+  const E = nfk(eventName), P = nfk(place.name).replace(PLACE_CORP, '');
+  if (!E || !P || kanaKey(E).includes(kanaKey(P))) return null;   // もう正しい名前が入っている
+  const tries = [];
+  for (const g of FAC_GROUPS) {
+    const pw = g.find(w => P.includes(w));
+    if (!pw) continue;
+    const pNoun = P.slice(0, P.indexOf(pw)).trim();
+    if (!pNoun) continue;
+    for (const ew of g) {
+      for (let at = E.indexOf(ew); at >= 0; at = E.indexOf(ew, at + 1)) {
+        let end = at + ew.length;
+        const tail = E.slice(end).match(FAC_TAIL); if (tail) end += tail[0].length;
+        let run = at; while (run > 0 && !/[\s、。,・/()()「」【】\[\]]/.test(E[run - 1])) run--;
+        for (let k = run; k < at; k++) tries.push({ k, end, cand: E.slice(k, at), pNoun });
+      }
+    }
+    if (tries.length) break;   // 種類の言葉は一番はじめに合ったものだけ(「動物病院」と「病院」を両方見ない)
+  }
+  if (!tries.length) return null;
+  const done = t => {
+    const name = (E.slice(0, t.k) + P + E.slice(t.end)).replace(/\s+/g, ' ').trim();
+    return name === E ? null : { name, from: E.slice(t.k, t.end), to: P };
+  };
+  for (const t of tries) if (kanaKey(t.cand) === kanaKey(t.pNoun)) return done(t);   // かなの違いだけ
+  const words = [...new Set(tries.flatMap(t => [t.cand, t.pNoun]))];
+  const rd = await readFn(words);
+  if (!rd) return null;
+  const R = new Map(words.map((w, k) => [w, romaKey(rd[k])]));
+  for (const t of tries) { const a = R.get(t.cand), b = R.get(t.pNoun); if (a && a.length >= 2 && a === b) return done(t); }
+  return null;
+}
+function nameFixNote(it) {
+  return it.nameFix && it.nameFix !== it.name ? `<small class="namefix">名前を場所に合わせました(元: ${esc(it.nameFix)})</small>` : '';
+}
 async function setEventPlace(i, place, stay = false) {
   const it = items[i];
-  if (!await askPlaceOk(place, `「${it.name}」の場所に入れます`)) return false;
+  // 予定名が場所の正しい名前の聞き取り違い・表記ゆれなら、入れる時に名前も合わせる(2026-12-07 Takuさん「渡辺歯科」→「ワタナベ歯科医院」)
+  let fix = null;
+  try { fix = await nameFixFor(it.name, place); } catch (e) {}
+  if (!await askPlaceOk(place, `「${it.name}」の場所に入れます${fix ? `(予定名も「${fix.name}」に合わせます)` : ''}`)) return false;
+  const from = it.name;
   if (!it.canWrite) {   // 読むだけのカレンダーは書き戻せないので、この端末に覚える
-    const v = loadPlaceFix(); v[it.eventId] = { lat: place.lat, lng: place.lng, q: `${place.name} ${place.addr || ''}`.trim(), exact: !!place.exact };
+    const v = loadPlaceFix(); v[it.eventId] = { lat: place.lat, lng: place.lng, q: `${place.name} ${place.addr || ''}`.trim(), exact: !!place.exact, ...(fix ? { name: fix.name, from } : {}) };
     try { localStorage.setItem(PLACEFIX_KEY, JSON.stringify(v)); } catch (e) {}
   } else {
     try {
       await gapi(`calendars/${encodeURIComponent(it.calId)}/events/${encodeURIComponent(it.eventId)}`, { method: 'PATCH', body: JSON.stringify({
         location: `${place.name} ${place.addr || ''}`.trim(),
-        extendedProperties: { private: { ...(it.pp || {}), lat: String(place.lat), lng: String(place.lng), exact: place.exact ? '1' : '' } } }) });
+        ...(fix ? { summary: fix.name } : {}),
+        extendedProperties: { private: { ...(it.pp || {}), lat: String(place.lat), lng: String(place.lng), exact: place.exact ? '1' : '',
+                                         ...(fix ? { nameFix: from, nameFixAt: new Date().toISOString() } : {}) } } }) });
     } catch (e) { toast(e.auth ? 'カレンダーとのつながりが切れました。もう一度つないでください' : 'カレンダーに書けませんでした'); return false; }
   }
-  toast(`「${place.name}」を行き先にしました`);
+  if (fix) { it.name = fix.name; it.nameFix = from; it.pp = { ...(it.pp || {}), nameFix: from, nameFixAt: new Date().toISOString() }; }
+  toast(fix ? `「${place.name}」を行き先にし、予定名を「${fix.name}」に合わせました` : `「${place.name}」を行き先にしました`);
   if (stay) { it.lat = place.lat; it.lng = place.lng; it.googleQuery = `${place.name} ${place.addr || ''}`.trim(); it.exact = !!place.exact; return true; }
   store('sessionStorage', 'daily-focus', it.id);
   location.href = dailyHref(data.date);
@@ -2948,7 +3035,7 @@ function plRowHtml(it, i) {
 const canSwipeDel = it => !!(it && (it.gcal ? it.canWrite && it.eventId : DAILY && it.id != null));
 function plRowInner(it, i, vs, badge, where, ask) {
   return `<div class="pl-row${plSel === i ? ' on' : ''}${vs ? ' fin ' + vs : ''}" data-plrow="${i}">${vs ? `<span class="pl-drag off" aria-hidden="true">${vs === 'done' ? '✓' : DAILY ? '⏸' : '✕'}</span>` : `<span class="pl-drag" data-drag="${i}" aria-label="ドラッグで並べかえ">≡</span>`}<div class="pl-time">${it.no ? `<span class="pl-no">${it.no}</span>` : ''}${it.time && !timeLabel(it) ? `<span class="pl-hm">${hm(it.time)}</span>` : it.no ? '' : '—'}</div>
-    <div class="pl-main"><div class="pl-name">${badge}${esc(it.name)}</div>${where}${ask}</div></div>`;
+    <div class="pl-main"><div class="pl-name">${badge}${esc(it.name)}${nameFixNote(it)}</div>${where}${ask}</div></div>`;
 }
 function plFoundHtml() {
   if (!plFound.length) return '';
@@ -4002,7 +4089,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-05-autoreload';
+const BUILD = '2026-12-07-namefix';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

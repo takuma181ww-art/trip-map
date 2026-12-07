@@ -35,6 +35,13 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             Task { await GoogleAuth.shared.logout(); replyHandler(true, nil) }
             return
         }
+        // 言葉の読み(ローマ字)。予定名「渡辺歯科」と場所「ワタナベ歯科医院」が同じ所かを見るため(2026-12-07)。
+        // 端末の中の辞書で読むだけ・カレンダーの許可はいらない
+        if path == "reading" {
+            let texts = (body["texts"] as? [String]) ?? []
+            replyHandler(texts.prefix(60).map(Self.reading), nil)
+            return
+        }
         if path == "connect" {
             Task { await store.requestAccess(); replyHandler(store.authorized, nil) }
             return
@@ -65,6 +72,19 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         if parts.count == 4, method == "PATCH" { return try patch(id: parts[3], body: body) }
         if parts.count == 4, method == "DELETE" { return try remove(id: parts[3]) }
         throw Err.notFound
+    }
+
+    /// 日本語の読みをローマ字に(渡辺 → watanabe・ワタナベ → watanabe)
+    static func reading(_ s: String) -> String {
+        let cf = s as CFString
+        let tok = CFStringTokenizerCreate(nil, cf, CFRangeMake(0, CFStringGetLength(cf)), kCFStringTokenizerUnitWordBoundary, Locale(identifier: "ja") as CFLocale)
+        var out = ""
+        while CFStringTokenizerAdvanceToNextToken(tok) != [] {
+            let r = CFStringTokenizerGetCurrentTokenRange(tok)
+            if let t = CFStringTokenizerCopyCurrentTokenAttribute(tok, kCFStringTokenizerAttributeLatinTranscription) as? String { out += t }
+            else { out += (s as NSString).substring(with: NSRange(location: r.location, length: r.length)) }
+        }
+        return out
     }
 
     private enum Err: Error { case notFound, readOnly, notRemoved }
