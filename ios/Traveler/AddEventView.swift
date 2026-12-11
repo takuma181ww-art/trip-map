@@ -17,36 +17,85 @@ struct AddEventView: View {
     @State private var calendarID = ""
     @State private var error: String?
     @FocusState private var focused: Bool
+    /// 下のカレンダーで選んでいる日(言葉に日にちがない時はこの日。読み取った予定もこの日へ動かせる)
+    @State private var selDay = JP.cal.startOfDay(for: Date())
+    @State private var panel: AddCalendarPanel.PanelSize = .half
+    @State private var panelBeforeTyping: AddCalendarPanel.PanelSize?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if !store.authorized {
-                        NeedCalendarView()
-                    } else {
-                        inputSection
-                        if let draft { confirmSection(draft) }
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 20) {
+                                if !store.authorized {
+                                    NeedCalendarView()
+                                } else {
+                                    inputSection
+                                    if let draft { confirmSection(draft).id("confirm") }
+                                }
+                            }
+                            .padding()
+                        }
+                        // 読み取ったら「この内容で入れます」を上に出す(下のカレンダーに隠れないように)
+                        .onChange(of: draft == nil) { _, none in
+                            if !none { withAnimation { proxy.scrollTo("confirm", anchor: .top) } }
+                        }
+                    }
+                    if store.authorized {
+                        AddCalendarPanel(day: $selDay, draft: draft, total: geo.size.height, size: $panel)
                     }
                 }
-                .padding()
             }
             .navigationTitle("予定を入れる")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("やめる") { dismiss() }.font(.title3) }
+                // 読み取ったら右上からも入れられる(下の大きなボタンまで動かさなくてよい)
+                if let d = draft {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { save(d) } label: { Text("入れる").font(.title3.bold()) }
+                            .buttonStyle(.borderedProminent).tint(.red)
+                            .accessibilityIdentifier("saveTop")
+                    }
+                }
             }
             .alert("入れられませんでした", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK") { error = nil }
             } message: { Text(error ?? "") }
         }
         .onAppear {
+            if let d = initialDay { selDay = JP.cal.startOfDay(for: d) }
+            #if DEBUG
+            switch UserDefaults.standard.string(forKey: "debugPanel") { case "small": panel = .small; case "large": panel = .large; default: break }
+            #endif
             text = initialText
             // 話し終わったら(2秒だまる・もう一度押す)そのまま読み取る
             speech.onFinish = { t in text = t; read() }
             if !initialText.isEmpty { read() }
         }
         .onChange(of: speech.text) { _, t in if speech.listening { text = t } }
+        // カレンダーで日をタップしたら、読み取った予定もその日へ(時刻はそのまま)
+        .onChange(of: selDay) { _, d in
+            guard var x = draft, !JP.cal.isDate(x.start, inSameDayAs: d) else { return }
+            let shift = d.timeIntervalSince(JP.cal.startOfDay(for: x.start))
+            let n = Int((shift / 86400).rounded())
+            x.start = JP.cal.date(byAdding: .day, value: n, to: x.start)!
+            x.end = JP.cal.date(byAdding: .day, value: n, to: x.end)!
+            draft = x
+        }
+        // 読み取った・直した日にカレンダーも合わせる
+        .onChange(of: draft?.start) { _, s in
+            if let s, !JP.cal.isDate(s, inSameDayAs: selDay) { selDay = JP.cal.startOfDay(for: s) }
+        }
+        // 打っている間はカレンダーを小さく(キーボードで上が狭くなるため)、終わったら元の大きさへ
+        .onChange(of: focused) { _, f in
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                if f { panelBeforeTyping = panel; panel = .small }
+                else if let p = panelBeforeTyping { panel = p; panelBeforeTyping = nil }
+            }
+        }
         .onDisappear { speech.stop() }
     }
 
@@ -162,7 +211,7 @@ struct AddEventView: View {
         focused = false
         reading = true
         Task {
-            let (d, ai) = await EventParser.parseSmart(t, baseDay: initialDay)
+            let (d, ai) = await EventParser.parseSmart(t, baseDay: selDay)
             var out = d
             // 終日で日にちしかない時は、その日の 0時〜翌0時
             if out.allDay {
