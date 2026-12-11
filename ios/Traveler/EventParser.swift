@@ -40,8 +40,8 @@ enum EventParser {
     }
 
     /// AI が使えれば使う。usedAI は確かめ画面の小さな表示用
-    static func parseSmart(_ text: String, now: Date = Date()) async -> (Draft, usedAI: Bool) {
-        var d = parse(text, now: now)
+    static func parseSmart(_ text: String, now: Date = Date(), baseDay: Date? = nil) async -> (Draft, usedAI: Bool) {
+        var d = parse(text, now: now, baseDay: baseDay)
         #if canImport(FoundationModels)
         if aiAvailable {
             do {
@@ -72,7 +72,7 @@ enum EventParser {
 
     // MARK: - 決まりで読む
 
-    static func parse(_ raw: String, now: Date = Date()) -> Draft {
+    static func parse(_ raw: String, now: Date = Date(), baseDay: Date? = nil) -> Draft {
         let cal = JP.cal
         // 全角の数字だけ半角に(カタカナは半角にしない)
         var s = String(raw.map { c -> Character in
@@ -132,12 +132,15 @@ enum EventParser {
             if let dt = cal.date(from: c) {
                 day = dt < today ? cal.date(byAdding: .month, value: 1, to: dt)! : dt
             }
+        } else if let baseDay {
+            // 言葉に日にちがない時は、月の画面で選んでいた日(2026-12-11)
+            day = cal.startOfDay(for: baseDay)
         }
 
         // ---- 時刻(「15時から17時」「午後3時半」「15:30〜」) ----
         d.start = day
         d.allDay = true
-        let timeRe = "(午前|午後|朝|昼|夕方|夜)?\\s*(\\d{1,2})\\s*(?:時|:)\\s*(半|\\d{1,2})?\\s*分?"
+        let timeRe = "(午前|午後|朝|昼|夕方|夜)?\\s*(\\d{1,2})\\s*(?:時(?!間)|:)\\s*(半|\\d{1,2})?\\s*分?"
         if let g = take(timeRe + "\\s*(?:から|〜|~|-|ー)\\s*" + timeRe) {
             let (h1, m1) = hm(g[1], g[2], g[3])
             let (h2, m2) = hm(g[4].isEmpty ? g[1] : g[4], g[5], g[6])
@@ -160,7 +163,8 @@ enum EventParser {
         // 「たまプラーザで歯医者」(家族で・みんなで などは場所にしない)
         if let i = words.firstIndex(where: { w in
             guard let r = w.range(of: "で"), r.lowerBound != w.startIndex, r.upperBound != w.endIndex else { return false }
-            return !["家族", "みんな", "二人", "ふたり", "一人", "ひとり", "車", "電車"].contains(String(w[..<r.lowerBound]))
+            let head = String(w[..<r.lowerBound])   // 「【試し】家族で」のように前に何か付いても場所にしない
+            return !["家族", "みんな", "二人", "ふたり", "一人", "ひとり", "車", "電車"].contains { head.hasSuffix($0) }
         }) {
             let w = words[i], r = w.range(of: "で")!
             d.location = String(w[..<r.lowerBound])
@@ -169,8 +173,8 @@ enum EventParser {
             if d.title.isEmpty, let f = words.first { d.title = f; words.removeFirst() }
             if !words.isEmpty { d.title += " " + words.joined(separator: " ") }
         } else if words.count >= 2 {
-            d.title = words[0]
-            d.location = words.dropFirst().joined(separator: " ")
+            d.title = words.dropLast().joined(separator: " ")   // 場所は最後の言葉(「フィット 点検 あざみ野」。2026-12-11)
+            d.location = words[words.count - 1]
         } else if let w = words.first {
             d.title = w
         }

@@ -6,7 +6,10 @@ struct AddEventView: View {
     @EnvironmentObject var store: CalendarStore
     @Environment(\.dismiss) private var dismiss
     let initialText: String
+    /// 月の画面で選んでいた日(言葉に日にちがない時はこの日。2026-12-11)
+    var initialDay: Date? = nil
 
+    @StateObject private var speech = SpeechInput()
     @State private var text = ""
     @State private var draft: Draft?
     @State private var usedAI = false
@@ -39,15 +42,38 @@ struct AddEventView: View {
         }
         .onAppear {
             text = initialText
-            if initialText.isEmpty { focused = true } else { read() }
+            // 話し終わったら(2秒だまる・もう一度押す)そのまま読み取る
+            speech.onFinish = { t in text = t; read() }
+            if !initialText.isEmpty { read() }
         }
+        .onChange(of: speech.text) { _, t in if speech.listening { text = t } }
+        .onDisappear { speech.stop() }
     }
 
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("どんな予定ですか?").font(.title2.bold())
-            Text("例: 明日15時 歯医者 たまプラーザ\nキーボードのマイクで話しても入れられます")
+            Text("例: 明日15時 歯医者 たまプラーザ")
                 .font(.body).foregroundStyle(.secondary)
+            // 声で入れる(大きな赤いボタン。押して話す → 2秒だまると読み取る)
+            Button {
+                focused = false
+                speech.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: speech.listening ? "stop.circle.fill" : "mic.fill").font(.title)
+                    Text(speech.listening ? "聞いています(押すと止まる)" : "話して入れる").font(.title2.bold())
+                }
+                .frame(maxWidth: .infinity, minHeight: 60)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(speech.listening ? .orange : .red)
+            .accessibilityIdentifier("mic")
+            if let p = speech.problem {
+                Text(p).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("打って入れる(キーボードのマイクでも話せます)")
+                .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
             TextField("話す・打つ", text: $text, axis: .vertical)
                 .font(.title2)
                 .lineLimit(1...4)
@@ -136,7 +162,7 @@ struct AddEventView: View {
         focused = false
         reading = true
         Task {
-            let (d, ai) = await EventParser.parseSmart(t)
+            let (d, ai) = await EventParser.parseSmart(t, baseDay: initialDay)
             var out = d
             // 終日で日にちしかない時は、その日の 0時〜翌0時
             if out.allDay {
@@ -147,6 +173,13 @@ struct AddEventView: View {
             usedAI = ai
             calendarID = pickCalendar(for: t)?.calendarIdentifier ?? store.writableCalendars.first?.calendarIdentifier ?? ""
             reading = false
+            #if DEBUG
+            // 試し用(シミュレータだけ・押す道具の代わり): `-debugAutoSave 1` で、読み取ったら2秒後にそのまま入れる
+            if UserDefaults.standard.bool(forKey: "debugAutoSave") {
+                try? await Task.sleep(for: .seconds(2))
+                save(out)
+            }
+            #endif
         }
     }
 

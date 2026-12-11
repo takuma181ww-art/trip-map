@@ -42,6 +42,16 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(texts.prefix(60).map(Self.reading), nil)
             return
         }
+        // 月の画面の赤い「予定を入れる」ボタン(2026-12-11)。アプリの入れる画面(話す・打つ)を開く。day は選んでいた日(yyyy-MM-dd)
+        if path == "add" {
+            let f = DateFormatter()
+            f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current
+            f.dateFormat = "yyyy-MM-dd"
+            let day = (body["day"] as? String).flatMap { f.date(from: $0) }
+            Router.shared.openAdd((body["text"] as? String) ?? "", day: day)
+            replyHandler(true, nil)
+            return
+        }
         if path == "connect" {
             Task { await store.requestAccess(); replyHandler(store.authorized, nil) }
             return

@@ -55,15 +55,18 @@ final class Router: ObservableObject {
     @Published var tab: Screen
     @Published var showAdd = false
     @Published var addText = ""
+    @Published var addDay: Date?
     @Published var focusTomorrow = false
 
     private init() {
         tab = Screen(rawValue: Prefs.d.string(forKey: Prefs.startScreen) ?? "") ?? .daily
     }
 
-    /// Siri やボタンから「予定を入れる」画面を開く
-    func openAdd(_ text: String) {
+    /// Siri やボタン(下の「入れる」・月の画面の赤いボタン)から「予定を入れる」画面を開く。
+    /// day は月の画面で選んでいた日(言葉に日にちがない時はこの日)
+    func openAdd(_ text: String, day: Date? = nil) {
         addText = text
+        addDay = day
         showAdd = true
     }
 }

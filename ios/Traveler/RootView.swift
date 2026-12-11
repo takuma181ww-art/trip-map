@@ -28,7 +28,7 @@ struct RootView: View {
         .onChange(of: store.version) { _, _ in if host.web.url != nil { host.calendarChanged() } }
         .onChange(of: router.tab) { _, t in if t == .daily { Notifier.markSeenToday() } }
         .sheet(isPresented: $router.showAdd) {
-            AddEventView(initialText: router.addText)
+            AddEventView(initialText: router.addText, initialDay: router.addDay)
                 .environmentObject(store)
         }
         .sheet(isPresented: $showSettings) {

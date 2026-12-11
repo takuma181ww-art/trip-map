@@ -264,6 +264,8 @@
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "今日・明日・月の予定を大きな字で出し、朝と前の晩に知らせるため、カレンダーを読みます。声で言った予定をカレンダーに入れるためにも使います。予定の説明欄は、【時刻表】と書いた所だけ「次の便」に使います。";
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "声で言った予定をカレンダーに入れるために使います。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "地図に今いる場所を出し、「今ここ」で近くの予定と出る時刻を出すために使います。位置は iPhone の外に送りません。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "「予定を入れる」で、話した予定を聞き取るために使います。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "「予定を入れる」で、話した予定を文字にするために使います。できる時は iPhone の中だけで聞き取ります。";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -301,6 +303,8 @@
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "今日・明日・月の予定を大きな字で出し、朝と前の晩に知らせるため、カレンダーを読みます。声で言った予定をカレンダーに入れるためにも使います。予定の説明欄は、【時刻表】と書いた所だけ「次の便」に使います。";
 				INFOPLIST_KEY_NSCalendarsWriteOnlyAccessUsageDescription = "声で言った予定をカレンダーに入れるために使います。";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "地図に今いる場所を出し、「今ここ」で近くの予定と出る時刻を出すために使います。位置は iPhone の外に送りません。";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "「予定を入れる」で、話した予定を聞き取るために使います。";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "「予定を入れる」で、話した予定を文字にするために使います。できる時は iPhone の中だけで聞き取ります。";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
