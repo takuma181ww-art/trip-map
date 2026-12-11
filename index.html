@@ -599,6 +599,16 @@
   #month .m-list h3.su, #month .m-list h3.hol { color: var(--sun); } #month .m-list h3.sa { color: var(--sat); }
   #month .m-note { margin-top: 18px; font-size: 14px; color: var(--sub); }
   #month [hidden] { display: none !important; }
+  /* アプリの入れる画面の下に埋めこむ月(?embed=add。2026-12-11 Taku「カレンダーページのカレンダーを出して」)。
+     見出しの月送りとマス・選んだ日の予定だけ。これから入れる予定は赤い札(＋)で出す */
+  html.embed header, html.embed #month .m-ctrls, html.embed #month .m-add, html.embed #month .m-legend, html.embed #month .m-note, html.embed #month .m-go, html.embed #month .m-bar { display: none !important; }
+  html.embed body { padding-top: 0 !important; }
+  html.embed #month .m-wrap { padding: 4px 8px calc(env(safe-area-inset-bottom) + 24px) !important; }
+  html.embed #month .m-top { margin: 0 0 6px !important; }
+  html.embed #month .m-title h1 { font-size: 22px; }
+  #month .m-chip.draft { background: #d93025 !important; color: #fff !important; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #d93025; }
+  #month .m-row.draftrow { background: #fdecea; border-radius: 10px; }
+  #month .m-row.draftrow .n { color: #b3261e; }
   @media (max-width: 600px) {
     #month .m-wrap { padding: 12px 12px calc(env(safe-area-inset-bottom) + 32px); }
     #month .m-day { padding: 4px 2px 5px; gap: 2px; }
@@ -804,6 +814,9 @@
 // 旅行の一覧 data/trips.json と、旅行ごとの data/trips/<id>/day1.json, day2.json … を読む。
 // ?trip=<id>&day=day2 で開くとその旅行のその日。前のリンク(?day=day2 だけ)は、ふつうに開いた時と同じ旅行を出す。
 const Q = new URLSearchParams(location.search);
+// アプリの入れる画面の下に埋めこむ月(月の画面と同じカレンダー)
+const EMBED = Q.get('mode') === 'month' && Q.get('embed') === 'add';
+if (EMBED) document.documentElement.classList.add('embed');
 const TRIP_PARAM = Q.get('trip');
 const DAY_PARAM = Q.get('day');
 let DAY = DAY_PARAM || 'day1';
@@ -3773,7 +3786,7 @@ function mTripsLoad() {
     loadDays(t).then(days => { mTripDays[t.id] = days; monthRender(); }).catch(() => { delete mTripDays[t.id]; });
   });
 }
-const mUrl = () => { const p = ['mode=month']; if (mYM(mY, mM) !== todayStr().slice(0, 7)) p.push('ym=' + mYM(mY, mM)); p.push('show=' + mKind); return '?' + p.join('&'); };
+const mUrl = () => { const p = ['mode=month']; if (EMBED) p.push('embed=add'); if (mYM(mY, mM) !== todayStr().slice(0, 7)) p.push('ym=' + mYM(mY, mM)); p.push('show=' + mKind); return '?' + p.join('&'); };
 function mLinks(k) {
   const trips = mTripsOn(k).map(t => `<a class="m-go" data-mode="trip" href="${esc(mTripHref(t, k))}" style="--bar:${mTripCol(t)}">✈︎ ${esc(mTripName(t))} ${mTripNo(t, k)}日目の画面を開く</a>`);
   const daily = `<a class="m-go" data-mode="daily" href="${esc(dailyHref(k))}">🏠 この日の日常の画面を開く</a>`;
@@ -3781,7 +3794,10 @@ function mLinks(k) {
 }
 const mOn = ev => !mOff.has(ev.k);
 const mStart = (ev, k) => ev.d < k ? '00:00' : (ev.tm || '');
-const mEvOn = k => (mKind === 'trip' ? mTripEv(k) : [...mData.ev, ...mPlaces]).filter(ev => mOn(ev) && k >= ev.d && k <= (ev.e || ev.d)).sort((a, b) => mKind === 'trip' ? 0 : (b.all || 0) - (a.all || 0) || mStart(a, k).localeCompare(mStart(b, k)));   // 旅行は行く順のまま
+// これから入れる予定(埋めこみの時にアプリから渡る。赤い札)
+let mDraft = null;
+const mDraftEv = () => mDraft && mDraft.d ? [{ d: mDraft.d, t: mDraft.t || '新しい予定', s: '＋' + mShort(mDraft.t || '新しい予定'), tm: mDraft.tm || '', te: mDraft.te || '', all: !mDraft.tm, k: 'draft', lab: 'これから入れる', bg: '#d93025', fg: '#fff', draft: 1, p: (mDraft.p ? mDraft.p + '・' : '') + 'これから入れる' }] : [];
+const mEvOn = k => (mKind === 'trip' ? mTripEv(k) : [...mData.ev, ...mPlaces, ...mDraftEv()]).filter(ev => mOn(ev) && k >= ev.d && k <= (ev.e || ev.d)).sort((a, b) => mKind === 'trip' ? 0 : (b.all || 0) - (a.all || 0) || mStart(a, k).localeCompare(mStart(b, k)));   // 旅行は行く順のまま
 const mLabel = k => `${+k.slice(5, 7)}月${+k.slice(8)}日<span class="w">(${WEEK[mDow(k)]})</span>`;
 const mCls = k => { const w = mDow(k); return (w === 0 ? 'su' : w === 6 ? 'sa' : '') + (mData.hol[k]?.red ? ' hol' : ''); };
 function mTimeOf(ev, k) {
@@ -3793,7 +3809,7 @@ function mTimeOf(ev, k) {
 function mRows(k) {
   const list = mEvOn(k);
   if (!list.length) return `<p class="m-empty">${mKind !== 'trip' ? '予定はありません' : mTripsOn(k).length ? '行き先はまだ入っていません' : 'この日は旅行がありません'}</p>`;
-  return '<ul class="m-rows">' + list.map(ev => `<li class="m-row${ev.tent ? ' tentrow' : ''}" style="--bar:${ev.bg}"><span class="t">${mTimeOf(ev, k)}</span><span class="n">${esc(ev.t)}</span>${ev.p ? `<span class="p">${esc(ev.p)}</span>` : ev.place ? '<span class="p">行きたい場所</span>' : ''}</li>`).join('') + '</ul>';
+  return '<ul class="m-rows">' + list.map(ev => `<li class="m-row${ev.tent ? ' tentrow' : ''}${ev.draft ? ' draftrow' : ''}" style="--bar:${ev.bg}"><span class="t">${mTimeOf(ev, k)}</span><span class="n">${esc(ev.t)}</span>${ev.p ? `<span class="p">${esc(ev.p)}</span>` : ev.place ? '<span class="p">行きたい場所</span>' : ''}</li>`).join('') + '</ul>';
 }
 // 旅行の期間の帯(月のマスの一番上)。名前は旅行の初日・週の頭・月の頭に出し、となりのマスへはみ出して読めるようにする
 function mBands(k, d) {
@@ -3840,7 +3856,7 @@ function monthRender() {
   for (let d = 1; d <= days; d++) {
     const k = mKey(mY, mM, d), list = mEvOn(k), hol = mData.hol[k];
     const bands = mBands(k, d), room = bands ? maxN - 1 : maxN;
-    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}" style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${ev.mk ? esc(ev.mk) : ''}${esc(ev.s)}</span>`).join('');
+    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.draft ? ' draft' : ''}${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}" style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${ev.mk ? esc(ev.mk) : ''}${esc(ev.s)}</span>`).join('');
     const more = list.length > room ? `<span class="m-more">ほか${list.length - room}件</span>` : '';
     h += `<button type="button" class="m-day ${mCls(k)}${k === today ? ' today' : ''}${k === mSel ? ' sel' : ''}" data-k="${k}" aria-label="${d}日 ${mKind === 'trip' ? '行き先' : '予定'}${list.length}件"><span class="m-dn"><span>${d}</span></span>${hol ? `<span class="m-hn${hol.red ? '' : ' plain'}">${esc(hol.n)}</span>` : ''}${bands}${chips}${more}</button>`;
   }
@@ -4033,10 +4049,12 @@ function setupMonth() {
   }
   try { mOff = new Set(JSON.parse(store('localStorage', M_OFF) || '[]')); } catch (e) { mOff = new Set(); }
   mSize = ['1', '2', '3'].includes(store('localStorage', M_SIZE)) ? store('localStorage', M_SIZE) : '1';
-  mView = store('localStorage', M_VIEW) === 'list' ? 'list' : 'month';
+  mView = EMBED ? 'month' : store('localStorage', M_VIEW) === 'list' ? 'list' : 'month';
   $('#mGrid').addEventListener('click', e => {
     const b = e.target.closest('button.m-day'); if (!b) return;
     mSel = b.dataset.k; monthRender();
+    // 埋めこみ: 押した日をアプリへ(これから入れる予定の日がその日に変わる)
+    if (EMBED) { if (IN_APP) appAsk({ path: 'pickDay', method: 'POST', body: JSON.stringify({ day: mSel }) }).catch(() => {}); return; }
     if (window.innerWidth < 1040) $('#mPanel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   });
   $('#mLegend').addEventListener('click', e => {
@@ -4048,7 +4066,7 @@ function setupMonth() {
   $('#mvMonth').addEventListener('click', () => { mView = 'month'; store('localStorage', M_VIEW, mView); monthRender(); });
   $('#mvList').addEventListener('click', () => { mView = 'list'; store('localStorage', M_VIEW, mView); monthRender(); });
   // 旅行/日常: リンクの指定(show=)→ その前に見ていた方 → 最後に開いた方(trip-mode)→ 日常
-  const want = Q.get('show') || store('sessionStorage', 'last-mode') || store('localStorage', MODE_KEY);
+  const want = EMBED ? 'daily' : Q.get('show') || store('sessionStorage', 'last-mode') || store('localStorage', MODE_KEY);
   mKind = want === 'trip' ? 'trip' : 'daily';
   const setKind = kind => { mKind = kind; history.replaceState(null, '', mUrl()); monthRender(); };
   $('#mkTrip').addEventListener('click', () => setKind('trip'));
@@ -4061,7 +4079,27 @@ function setupMonth() {
   $('#mToday').addEventListener('click', () => { const t = todayStr(); monthGo(+t.slice(0, 4), +t.slice(5, 7) - 1); });
   const t = todayStr(), ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(Q.get('ym') || '') ? Q.get('ym') : t.slice(0, 7);
   monthGo(+ym.slice(0, 4), +ym.slice(5, 7) - 1);
+  mReady = true;
+  if (mEmbedWait) { const w = mEmbedWait; mEmbedWait = null; window.travEmbed(w[0], w[1]); }
 }
+// 埋めこみ: アプリから「選んだ日」と「これから入れる予定」を受け取る(読み取るたび・日を変えるたび)
+let mReady = false, mEmbedWait = null;
+window.travEmbed = (day, draft) => {
+  if (!mReady) { mEmbedWait = [day, draft]; return; }
+  mDraft = draft && draft.d ? draft : null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day || '')) {
+    const y = +day.slice(0, 4), m = +day.slice(5, 7) - 1;
+    if (y !== mY || m !== mM) monthGo(y, m);
+    mSel = day;
+  }
+  monthRender();
+  // 埋めこみ: 選んだ日のマスが見えていなければ、上から4分の1あたりに来るように動かす
+  const cell = EMBED && $(`#mGrid [data-k="${mSel}"]`);
+  if (cell) {   // 動くのは #month の中(body は動かない)
+    const sc = $('#month'), r = cell.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) sc.scrollTop = Math.max(0, sc.scrollTop + r.top - b.top - b.height * 0.25);
+  }
+};
 
 // 旅行 ↔ 日常: タブを押すか、上の帯を左右にスワイプ。最後に開いた方を覚える(月の画面は覚えない。開いた時はいつも旅行か日常)
 function setupModeTabs() {
@@ -4265,7 +4303,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-11-addbtn2';
+const BUILD = '2026-12-11-embedmonth';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

@@ -43,11 +43,13 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             return
         }
         // 月の画面の赤い「予定を入れる」ボタン(2026-12-11)。アプリの入れる画面(話す・打つ)を開く。day は選んでいた日(yyyy-MM-dd)
-        if path == "add" {
+        if path == "add" || path == "pickDay" {
             let f = DateFormatter()
             f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current
             f.dateFormat = "yyyy-MM-dd"
             let day = (body["day"] as? String).flatMap { f.date(from: $0) }
+            // 入れる画面の下に埋めこんだ月で日を押した時(2026-12-11)。入れる日をその日にする
+            if path == "pickDay" { if let day { Router.shared.addPickedDay = day }; replyHandler(true, nil); return }
             Router.shared.openAdd((body["text"] as? String) ?? "", day: day)
             replyHandler(true, nil)
             return

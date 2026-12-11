@@ -76,6 +76,10 @@ struct AddEventView: View {
             if !initialText.isEmpty { read() }
         }
         .onChange(of: speech.text) { _, t in if speech.listening { text = t } }
+        // 下の月(ページ)で日を押した時
+        .onReceive(Router.shared.$addPickedDay) { d in
+            if let d { selDay = JP.cal.startOfDay(for: d); Router.shared.addPickedDay = nil }
+        }
         // カレンダーで日をタップしたら、読み取った予定もその日へ(時刻はそのまま)
         .onChange(of: selDay) { _, d in
             guard var x = draft, !JP.cal.isDate(x.start, inSameDayAs: d) else { return }

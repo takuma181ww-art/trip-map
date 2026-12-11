@@ -57,6 +57,8 @@ final class Router: ObservableObject {
     @Published var addText = ""
     @Published var addDay: Date?
     @Published var focusTomorrow = false
+    /// 入れる画面の下の月(ページ)で押した日
+    @Published var addPickedDay: Date?
 
     private init() {
         tab = Screen(rawValue: Prefs.d.string(forKey: Prefs.startScreen) ?? "") ?? .daily
