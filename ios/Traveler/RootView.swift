@@ -59,7 +59,7 @@ private struct BottomBar: View {
             tab(.trip, "旅行", "airplane")
             tab(.daily, "日常", "house.fill")
             tab(.month, "月", "calendar")
-            button("入れる", "plus.circle.fill") { router.openAdd("") }
+            // 「入れる」タブはやめた(2026-12-11 Taku)。月・日常・旅行の赤いボタンから入れる画面(カレンダー付き)を開く
             button("設定", "gearshape") { showSettings = true }
         }
         .padding(.top, 6)
