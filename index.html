@@ -609,9 +609,11 @@
   body.month #map, body.month #panel, body.month .trip-pick, body.month #addTrip, body.month #nowBtn, body.month #toolBtn, body.month #days { display: none; }
   .mode-tabs a { white-space: nowrap; }
   /* 月の画面の一番上の赤い「予定を入れる」(2026-12-11 Taku)。アプリではアプリの入れる画面、Safari ではこのページの入れる枠 */
-  #month .m-add { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 60px; margin: 2px 0 14px; border: 0; border-radius: 14px;
-                  background: #d93025; color: #fff; font-family: inherit; font-size: calc(var(--mfs) + 5px); font-weight: 700; line-height: 1.2; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
-  #month .m-add:active { background: #a52714; }
+  /* 日常・旅行の画面も同じ部品(地図の下・カードの上。2026-12-11 Taku) */
+  .m-add { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 60px; margin: 2px 0 14px; border: 0; border-radius: 14px;
+                  background: #d93025; color: #fff; font-family: inherit; font-size: calc(var(--mfs, 17px) + 5px); font-weight: 700; line-height: 1.2; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+  .m-add:active { background: #a52714; }
+  #panel > .m-add { flex: none; width: auto; margin: 10px 16px 4px; }
   .qa { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
   .qa[hidden] { display: none; }
   .qa-box { width: min(560px, 100%); max-height: 92vh; overflow: auto; background: var(--bg, #fff); color: var(--ink, #111); border-radius: 18px 18px 0 0;
@@ -702,6 +704,7 @@
 </div>
 <div id="map" role="region" aria-label="地図"></div>
 <div id="panel">
+  <button type="button" class="m-add" id="pAdd" aria-label="予定を入れる(話す・打つ)">＋ 予定を入れる <span aria-hidden="true">🎤</span></button>
   <form id="dailyAdd" hidden autocomplete="off">
     <input id="dQuery" type="search" enterkeyhint="search" placeholder="行きたい場所を入れる(例: 駅前のパン屋)" maxlength="80" aria-label="行きたい場所">
     <button type="submit">探す</button>
@@ -3939,7 +3942,7 @@ function qaShowBig() {
 }
 async function qaRead() {
   const t = $('#qaText').value.trim(); if (!t) return;
-  const r = qaParse(t, mSel);
+  const r = qaParse(t, qaDay());
   $('#qaDate').value = r.day; $('#qaTime').value = r.time; $('#qaTime').dataset.end = r.end; $('#qaTitle').value = r.title; $('#qaPlace').value = r.place;
   if (!gcalCals.length) { try { gcalCals = await gcalCalendars(); } catch (e) {} }
   const cals = gcalCals.filter(c => c.canWrite);
@@ -3947,7 +3950,7 @@ async function qaRead() {
   const want = /旅行|お出かけ|おでかけ|旅|家族|ファミリー/.test(t) ? (fam || own) : own;
   $('#qaCal').innerHTML = cals.map(c => `<option value="${esc(c.id)}"${c === want ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
   $('#qaConfirm').hidden = false; qaShowBig();
-  qaMsg(cals.length ? '' : 'Google カレンダーにつながっていません。月の画面の上の帯からつないでください');
+  qaMsg(cals.length ? '' : 'Google カレンダーにつながっていません。上の帯からつないでください');
 }
 async function qaSave() {
   const cal = $('#qaCal').value, day = $('#qaDate').value;
@@ -3964,9 +3967,12 @@ async function qaSave() {
   try {
     await gapi(`calendars/${encodeURIComponent(cal)}/events`, { method: 'POST', body: JSON.stringify(ev) });
     qaClose(); toast(`入れました: ${ev.summary}`);
-    const other = day.slice(0, 7) !== mYM(mY, mM);
-    if (other) monthGo(+day.slice(0, 4), +day.slice(5, 7) - 1);
-    mSel = day; if (other) monthRender(); else monthLoad();
+    if (!MONTH) { setTimeout(() => { if (DAILY) location.href = dailyHref(day); else location.reload(); }, 900); }   // 日常・旅行は画面を読み直して出す
+    else {
+      const other = day.slice(0, 7) !== mYM(mY, mM);
+      if (other) monthGo(+day.slice(0, 4), +day.slice(5, 7) - 1);
+      mSel = day; if (other) monthRender(); else monthLoad();
+    }
   } catch (e) { qaMsg(e.auth ? 'カレンダーとのつながりが切れました。上の帯からもう一度つないでください' : 'カレンダーに入れられませんでした'); }
   $('#qaSave').disabled = false;
 }
@@ -3983,9 +3989,11 @@ function qaMic() {
   qaRec = r; qaMsg(''); $('#qaMic').classList.add('on'); $('#qaMic').textContent = '⏹ 聞いています(押すと止まる)';
   try { r.start(); } catch (e) { qaRec = null; qaMsg('声の聞き取りを始められませんでした'); }
 }
+// 入れる枠の「どの日」: 月の画面は選んだ日、日常・旅行はいま見ている日
+const qaDay = () => (MONTH ? mSel : data && data.date) || todayStr();
 function qaOpen() {
   if (IN_APP) {
-    appAsk({ path: 'add', body: JSON.stringify({ day: mSel || todayStr() }) })
+    appAsk({ path: 'add', body: JSON.stringify({ day: qaDay() }) })
       .catch(() => toast('下の「入れる」から入れてください(アプリを新しくすると、このボタンでも開きます)'));
     return;
   }
@@ -3994,7 +4002,7 @@ function qaOpen() {
 }
 function qaClose() { qaMicStop(); $('#qaSheet').hidden = true; }
 function setupQuickAdd() {
-  $('#mAdd').addEventListener('click', qaOpen);
+  document.querySelectorAll('.m-add').forEach(b => b.addEventListener('click', qaOpen));
   $('#qaMic').addEventListener('click', qaMic);
   $('#qaRead').addEventListener('click', qaRead);
   $('#qaText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); qaRead(); } });
@@ -4123,7 +4131,7 @@ async function main() {
   await evKindsReady;   // 予定の種類と色の表(小さいファイル。読めなくても先へ進む)
   if (gcalCatchReturn()) return;  // Google のログインから戻ってきた時は、見ていた日を開き直す
   if (Q.get('mode') === 'month') { setupMonth(); return; }   // 月の画面は地図を使わない
-  setupAddSheet();
+  setupAddSheet(); setupQuickAdd();
   setupTools();
   trips = await loadTrips();
   // どちらの画面で開くか: リンクの指定 → 旅行の当日は旅行 → 最後に開いた方 → 日常
@@ -4257,7 +4265,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-11-addbtn';
+const BUILD = '2026-12-11-addbtn2';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
