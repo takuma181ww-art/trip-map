@@ -3645,9 +3645,16 @@ async function setupDaily() {
 // 読めた月は端末(localStorage)にだけ覚え、つながりが切れていても見られる。公開のファイルには予定を入れない。
 let MONTH = false;
 const M_CACHE = 'month-cache', M_OFF = 'month-off', M_SIZE = 'month-size', M_VIEW = 'month-view';
-// 予定に付けた Google の色(colorId)を、白い字が読めるように少し濃くしたもの
-const M_EVCOL = { 1: ['#5c6bc0', 'ラベンダー'], 2: ['#1e8e5a', 'セージ'], 3: ['#8e24aa', 'ブドウ'], 4: ['#d8506a', 'フラミンゴ'], 5: ['#f6bf26', 'バナナ'], 6: ['#e64a19', 'ミカン'],
-                  7: ['#0277bd', 'ピーコック'], 8: ['#546e7a', 'グラファイト'], 9: ['#3f51b5', 'ブルーベリー'], 10: ['#0b8043', 'バジル'], 11: ['#c62828', 'トマト'] };
+// 予定に付けた Google の色(colorId)。Google カレンダーの画面に出る色そのまま(2026-12-11 Taku「Google カレンダーの色に合わせて」)
+const M_EVCOL = { 1: ['#7986cb', 'ラベンダー'], 2: ['#33b679', 'セージ'], 3: ['#8e24aa', 'ブドウ'], 4: ['#e67c73', 'フラミンゴ'], 5: ['#f6bf26', 'バナナ'], 6: ['#f4511e', 'ミカン'],
+                  7: ['#039be5', 'ピーコック'], 8: ['#616161', 'グラファイト'], 9: ['#3f51b5', 'ブルーベリー'], 10: ['#0b8043', 'バジル'], 11: ['#d50000', 'トマト'] };
+// カレンダーの色。Google の API は古い淡い色(#9fe1e7 など)で返すので、今の Google カレンダーの画面の色に読みかえる。
+// アプリ(iPhone のカレンダー)から来た色や、自分で選んだ色はそのまま
+const M_CALCOL = { '#ac725e': '#795548', '#d06b64': '#e67c73', '#f83a22': '#d50000', '#fa573c': '#f4511e', '#ff7537': '#ef6c00', '#ffad46': '#f09300',
+  '#42d692': '#009688', '#16a765': '#0b8043', '#7bd148': '#7cb342', '#b3dc6c': '#c0ca33', '#fbe983': '#e4c441', '#fad165': '#f6bf26',
+  '#92e1c0': '#33b679', '#9fe1e7': '#039be5', '#9fc6e7': '#4285f4', '#4986e7': '#3f51b5', '#9a9cff': '#7986cb', '#b99aff': '#b39ddb',
+  '#c2c2c2': '#616161', '#cabdbf': '#a79b8e', '#cca6ac': '#ad1457', '#f691b2': '#d81b60', '#cd74e6': '#8e24aa', '#a47ae2': '#9e69af' };
+const mCalHex = c => { const h = String(c?.backgroundColor || '#546e7a').toLowerCase(); return M_CALCOL[h] || h; };
 // ---- 予定の種類と色(2026-12-04 Taku「グリーンエキスポは緑・ワタナベ歯科は青・ホンダと車まわりは黄」) ----
 // 対応表は data/event-kinds.json の1か所だけ(種類を足す時もそこ)。題名と場所の言葉で決める。
 // アプリは iPhone のカレンダーから予定を受け取るので、Google で予定1件ずつに塗った色が届かない。言葉で決めれば Safari 版とアプリで同じ色になる
@@ -3668,8 +3675,7 @@ const mKey = (y, m, d) => `${y}-${mPad(m + 1)}-${mPad(d)}`;
 const mYM = (y, m) => `${y}-${mPad(m + 1)}`;
 const jstDate = dt => new Date(Date.parse(dt) + 9 * 3600000).toISOString().slice(0, 10);
 const mDow = k => new Date(k + 'T00:00:00Z').getUTCDay();
-const mLum = hex => { const n = parseInt(String(hex || '#546e7a').slice(1), 16); return Math.max(.05, (.299 * (n >> 16) + .587 * (n >> 8 & 255) + .114 * (n & 255)) / 255); };
-// 色を少し濃くし、明るい色(黄色など)には黒い字を選ぶ
+// 色はそのまま(dark で濃くもできる)。明るい色(黄色など)には黒い字を選ぶ
 function mTone(hex, dark = 1) {
   const n = parseInt(String(hex || '#546e7a').slice(1), 16);
   const [r, g, b] = [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * dark));
@@ -3723,13 +3729,15 @@ async function monthRead(y, m) {
     if (e.status === 'cancelled') continue;
     const c = x.c, name = e.summary || '(名前なし)';
     const calLabel = calLabelOf(c);
-    // 色は 1) 言葉で決まる種類(event-kinds.json) 2) Google で予定に塗った色 3) カレンダーの色 の順
+    // 色は Google カレンダーと同じにする(2026-12-11 Taku): 1) Google で予定に塗った色 2) 言葉で決まる種類(event-kinds.json。
+    // アプリは iPhone のカレンダーから読むので予定の色が届かない。Mac の同期が同じ色を Google に塗っている) 3) カレンダーの色。濃くしない
     const kind = evKind(name, e.location);
-    const col = kind ? [kind.col, kind.name] : M_EVCOL[e.colorId];
-    // 色のない予定はカレンダーの色。うすい色のカレンダーは、白い字が読める濃さまで下げる
-    const tone = col ? mTone(col[0]) : mTone(c.backgroundColor, Math.min(.85, .42 / mLum(c.backgroundColor)));
-    const o = { t: name, s: mShort(name), k: kind ? 'kind-' + kind.name : col ? 'e' + e.colorId : 'k' + c.id, lab: col ? (kind?.mark || '') + col[1] : calLabel, bg: tone.bg, fg: tone.fg };
-    if (kind?.mark) o.mk = kind.mark;
+    const gcol = M_EVCOL[e.colorId];
+    const asKind = kind && (!gcol || String(kind.colorId) === String(e.colorId));
+    const col = gcol || (kind ? [kind.col, kind.name] : null);
+    const tone = mTone(col ? col[0] : mCalHex(c));
+    const o = { t: name, s: mShort(name), k: asKind ? 'kind-' + kind.name : gcol ? 'e' + e.colorId : 'k' + c.id, lab: asKind ? (kind.mark || '') + kind.name : gcol ? gcol[1] : calLabel, bg: tone.bg, fg: tone.fg };
+    if (asKind && kind.mark) o.mk = kind.mark;
     if (/^【仮】/.test(name)) o.tent = 1;
     if (e.location) o.p = e.location;
     if (e.start?.date) {
@@ -3876,7 +3884,7 @@ function monthRender() {
   $('#mNote').textContent = mKind === 'trip'
     ? '旅行の期間を色の帯で、その日の行き先を帯の下に出しています。日付を押すと、その日の行き先と「何日目の画面を開く」ボタンが出ます。「🏠 日常」に切りかえると、カレンダーの予定と行きたい場所が出ます。'
     : (mState === 'reading' ? '読みこみ中… ' : mState === 'on' ? `Google カレンダーから読みました(${mAtText(mData.at)})。` : '') +
-    '枠だけの札は、日常の画面で足した行きたい場所です。色は Google カレンダーで付けた色を、読みやすいように少し濃くしています。点線の枠は【仮】の予定です。色のボタンを押すと、その色の予定を隠したり出したりできます。予定はこの端末の中にだけ覚えます(公開のページには入りません)。';
+    '枠だけの札は、日常の画面で足した行きたい場所です。色は Google カレンダーと同じです(予定に付けた色、なければカレンダーの色)。点線の枠は【仮】の予定です。色のボタンを押すと、その色の予定を隠したり出したりできます。予定はこの端末の中にだけ覚えます(公開のページには入りません)。';
 }
 // その月を出す: 端末に覚えた分をすぐ出し、つながっていれば読み直して出し直す
 async function monthLoad() {
@@ -4303,7 +4311,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-11-embedmonth';
+const BUILD = '2026-12-11-gcolor';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
