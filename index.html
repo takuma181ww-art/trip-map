@@ -643,6 +643,30 @@
   .qa-big { margin-top: 14px; padding: 14px; border-radius: 14px; background: rgba(217,48,37,.1); }
   .qa-big .d { font-size: 22px; font-weight: 700; } .qa-big .t { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; } .qa-big .n { font-size: 28px; font-weight: 700; } .qa-big .p { font-size: 18px; margin-top: 4px; }
   .qa-msg { margin: 8px 0 0; color: #c5221f; font-size: 15px; }
+  /* 予定を長押しで直す(名前・時刻・色) */
+  [data-ev], .card[data-i], .pl-row { -webkit-touch-callout: none; }
+  .m-chip[data-ev], .m-row[data-ev], .card[data-i] { -webkit-user-select: none; user-select: none; }
+  .lp-on { opacity: .6; transition: opacity .3s; }
+  #evEdit.app { padding-bottom: 92px; }   /* アプリの下のタブにかからないように */
+  #evEdit .qa-box { max-height: 100%; box-sizing: border-box; }
+  #evEdit .qa-row > * { min-width: 0; }
+  #evEdit input { min-width: 0; -webkit-appearance: none; appearance: none; }
+  #evEdit label { margin-top: 8px; }
+  #evEdit h2 { font-size: 22px; } #evEdit .qa-hint { font-size: 14px; margin-bottom: 4px; }
+  /* 直す・やめるは下にいつも見えるように(長くてもスクロールで隠れない) */
+  .ee-foot { position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); display: flex; gap: 10px; margin: 12px -18px calc(-18px - env(safe-area-inset-bottom)); padding: 10px 18px calc(env(safe-area-inset-bottom) + 14px); background: var(--bg, #fff); border-top: 1px solid var(--line, #ddd); }
+  .ee-foot > * { flex: 1; margin: 0 !important; min-height: 54px; }
+  .ee-foot .qa-go { flex: 2; }
+  .ee-allbtn { width: 100%; min-height: 50px; margin-top: 30px; border: 2px solid var(--line, #ccc); border-radius: 12px; background: var(--cell, #fff); color: inherit; font-weight: 700 !important; }
+  .ee-allbtn[aria-pressed="true"] { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+  .ee-cols { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px 4px; margin-top: 6px; }
+  .ee-c { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 0; color: inherit; font-size: 11px !important; line-height: 1.2; white-space: nowrap; letter-spacing: -.06em; min-width: 0; }
+  .ee-c i { width: 40px; height: 40px; border-radius: 50%; background: var(--c); display: grid; place-items: center; color: #fff; font-style: normal; font-size: 20px; font-weight: 700; text-shadow: 0 0 3px rgba(0,0,0,.6); }
+  .ee-c.cal i { background: var(--cell, #fff); border: 2px dashed var(--sub, #888); box-sizing: border-box; color: var(--ink, #111); text-shadow: none; }
+  .ee-c[aria-pressed="true"] i { box-shadow: 0 0 0 3px var(--bg, #fff), 0 0 0 6px var(--c, #888); }
+  .ee-c[aria-pressed="true"] i::after { content: '✓'; }
+  .ee-c[aria-pressed="true"] { font-weight: 700; }
+  .ee-link { width: 100%; min-height: 48px; margin-top: 8px; border: 0; border-radius: 12px; background: #1a73e8; color: #fff; font-weight: 700 !important; }
 </style>
 </head>
 <body>
@@ -692,6 +716,21 @@
     <p class="m-note" id="mNote"></p>
   </div>
 </main>
+<!-- 予定を長押しで直す枠(名前・時刻・色だけ)。2026-12-11 -->
+<div class="qa" id="evEdit" hidden>
+  <div class="qa-box" role="dialog" aria-modal="true" aria-labelledby="eeH">
+    <h2 id="eeH">予定を直す</h2>
+    <p class="qa-hint" id="eeCal"></p>
+    <label>名前<input type="text" id="eeName" enterkeyhint="done" autocomplete="off"></label>
+    <div class="qa-row"><label>日にち<input type="date" id="eeDate"></label><div style="flex:1"><button type="button" class="ee-allbtn" id="eeAll" aria-pressed="false">終日</button></div></div>
+    <div class="qa-row" id="eeTimes"><label>始まり<input type="time" id="eeTm" step="300"></label><label>終わり<input type="time" id="eeTe" step="300"></label></div>
+    <label>色</label>
+    <div class="ee-cols" id="eeCols"></div>
+    <p class="qa-hint" id="eeNote" hidden style="margin-top:12px"></p>
+    <p class="qa-msg" id="eeMsg" hidden></p>
+    <div class="ee-foot"><button type="button" class="qa-sub" id="eeClose">やめる</button><button type="button" class="qa-go" id="eeSave">直す</button></div>
+  </div>
+</div>
 <!-- 予定を入れる枠(Safari 版。アプリの中ではアプリの画面を開く)。2026-12-11 -->
 <div class="qa" id="qaSheet" hidden>
   <div class="qa-box" role="dialog" aria-modal="true" aria-labelledby="qaH">
@@ -970,7 +1009,9 @@ function cardHtml(it, i) {
   // 予定の種類の色(月の画面と同じ表 event-kinds.json): カードの左のふちと、名前の前の札
   const kd = evKind(it.name, it.googleQuery || '');
   const kdTone = kd && mTone(kd.col);
-  return `<article class="card${kd ? ' kinded' : ''}" role="listitem" data-i="${i}"${kd ? ` style="--kind:${kdTone.bg}"` : ''}>
+  // Google で予定に付けた色(長押しで直した色も)があれば、カードの左のふちはその色(月の画面と同じ順)
+  const ecol = it.gcal && M_EVCOL[it.cid] && !(kd && String(kd.colorId) === String(it.cid)) ? M_EVCOL[it.cid][0] : kd ? kdTone.bg : '';
+  return `<article class="card${ecol ? ' kinded' : ''}" role="listitem" data-i="${i}"${ecol ? ` style="--kind:${ecol}"` : ''}>
     <div class="card-head">
       <div class="num ${DAILY ? (visitOf(it)?.s || '') : hasPlace ? '' : 'plain'}">${it.no ?? ''}</div>
       <div class="time">${timeLabel(it) ? '' : it.time ? hm(it.time) : DAILY || it.local ? '<span class="was">時間なし</span>' : ''}${wasHtml(i)}</div>
@@ -2628,6 +2669,9 @@ async function gcalDay(date) {
     if (pp.after) it.after = pp.after;   // 「◯◯のあと」の予定(前の予定の id)
     it.pp = { ...pp };                   // 書き戻す時に、ほかの印(位置など)を消さないため
     it.eventId = e.id; it.canWrite = c.canWrite; it.noPlace = pp.noPlace === '1';
+    // 長押しで直す時に使う(元の時刻・名前・色)
+    it.rs = e.start?.dateTime || e.start?.date; it.re = e.end?.dateTime || e.end?.date; it.gname = e.summary || '';
+    it.gcid = e.colorId || ''; it.cid = evColorOf(e);
     // 消す前の確かめ用(2026-12-05): ほかの参加者の数・自分が主催か・共有のカレンダーか
     it.guests = (e.attendees || []).filter(a => !a.self && !a.resource).length;
     it.host = !e.attendees?.length || !!e.organizer?.self;
@@ -3655,6 +3699,135 @@ const M_CALCOL = { '#ac725e': '#795548', '#d06b64': '#e67c73', '#f83a22': '#d500
   '#92e1c0': '#33b679', '#9fe1e7': '#039be5', '#9fc6e7': '#4285f4', '#4986e7': '#3f51b5', '#9a9cff': '#7986cb', '#b99aff': '#b39ddb',
   '#c2c2c2': '#616161', '#cabdbf': '#a79b8e', '#cca6ac': '#ad1457', '#f691b2': '#d81b60', '#cd74e6': '#8e24aa', '#a47ae2': '#9e69af' };
 const mCalHex = c => { const h = String(c?.backgroundColor || '#546e7a').toLowerCase(); return M_CALCOL[h] || h; };
+// ---- 予定を長押しで直す(2026-12-11 Taku「Google カレンダーみたいに。名前・時刻・色の3つだけ。通知などはそのまま」) ----
+// 月の画面の札・下の行・一覧、日常のカード、大きな画面の行。直した中身は Google の同じ予定へ(PATCH。通知・場所・説明はさわらない)。
+// 色: Google と直接つないでいれば(Safari・アプリで Google にログイン済み)Google の予定に付く。
+//     iPhone のカレンダー経由のアプリは色を渡せないので、この端末に覚えて出す(Google で色が変わったら Google に従う)
+const EVCOL_LOCAL = 'ev-color-local';
+function evColLocal() { try { return JSON.parse(localStorage.getItem(EVCOL_LOCAL) || '{}') || {}; } catch (e) { return {}; } }
+function evColSave(all) { try { localStorage.setItem(EVCOL_LOCAL, JSON.stringify(all)); } catch (e) {} }
+function evColorOf(e) {
+  const all = evColLocal(), l = all[e.id], g = e.colorId || '';
+  if (!l) return g;
+  if (l.was !== g) { delete all[e.id]; evColSave(all); return g; }
+  return l.c;
+}
+const evColDirect = () => !IN_APP || GDIRECT;
+const mEvAttr = ev => { const n = ev.id && !ev.draft ? mData.ev.indexOf(ev) : -1; return n >= 0 ? ` data-ev="${n}"` : ''; };
+// 長押しした所の予定(Google の予定だけ。旅行の行き先・行きたい場所・これから入れる予定は出さない)
+function evTargetOf(el) {
+  if (el.dataset.ev != null) {
+    const ev = mData.ev[+el.dataset.ev];
+    return ev && ev.id ? { cal: ev.cal, cl: ev.cl, id: ev.id, name: ev.t, rs: ev.rs, re: ev.re, cid: ev.cid || '', gcid: ev.gcid || '', cw: ev.cw, ch: ev.ch } : null;
+  }
+  const i = el.dataset.plrow ?? el.dataset.i, it = i != null && typeof items !== 'undefined' ? items[+i] : null;
+  if (!it || !it.gcal || !it.eventId) return null;
+  return { cal: it.calId, cl: it.cal, id: it.eventId, name: it.gname ?? it.name, rs: it.rs, re: it.re, cid: it.cid || '', gcid: it.gcid || '', cw: it.canWrite };
+}
+let eeT = null, eeAllOn = false, eeCol = '';
+function evEditOpen(t) {
+  if (!t.cw) { toast('読むだけのカレンダーの予定は直せません'); return; }
+  if (!t.rs) { toast('予定を読み直してから、もう一度長押ししてください'); return; }
+  eeT = t;
+  const all = !/T/.test(t.rs);
+  $('#eeCal').textContent = `${t.cl || 'カレンダー'}の予定。名前・時刻・色を直せます(通知などはそのまま)`;
+  $('#eeName').value = t.name;
+  $('#eeDate').value = all ? t.rs : jstDate(t.rs);
+  $('#eeTm').value = all ? '' : jstHM(t.rs);
+  $('#eeTe').value = all || !t.re ? '' : jstHM(t.re);
+  eeAll(all);
+  eeCol = t.cid;
+  const sw = [['', 'カレンダー', t.ch || 'var(--sub)'], ...Object.entries(M_EVCOL).map(([k, v]) => [k, v[1], v[0]])];
+  $('#eeCols').innerHTML = sw.map(([k, n, c]) => `<button type="button" class="ee-c${k ? '' : ' cal'}" data-c="${k}" aria-pressed="${k === eeCol}" style="--c:${c}"><i></i>${esc(n)}</button>`).join('');
+  const note = $('#eeNote');
+  note.hidden = evColDirect();
+  note.innerHTML = '<b>色はこの端末の中だけ</b>に付きます(名前と時刻は Google にも入ります)。' +
+    (APP_G_READY ? '<button type="button" class="ee-link" id="eeLink">Google と直接つなぐ(色も Google に入る)</button>' : '');
+  $('#eeMsg').hidden = true;
+  $('#eeSave').disabled = false;
+  $('#evEdit').classList.toggle('app', IN_APP && !EMBED);
+  $('#evEdit').hidden = false;
+  $('#evEdit .qa-box').scrollTop = 0;
+}
+function eeAll(on) {
+  eeAllOn = on;
+  $('#eeAll').setAttribute('aria-pressed', on);
+  $('#eeTimes').hidden = on;
+}
+const eeClose = () => { $('#evEdit').hidden = true; eeT = null; };
+const eeErr = m => { const p = $('#eeMsg'); p.textContent = m; p.hidden = false; };
+async function evEditSave() {
+  const t = eeT; if (!t) return;
+  const name = $('#eeName').value.trim(), d = $('#eeDate').value, tm = $('#eeTm').value, wasAll = !/T/.test(t.rs);
+  let te = $('#eeTe').value;
+  if (!name) { eeErr('名前を入れてください'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { eeErr('日にちを入れてください'); return; }
+  if (!eeAllOn && !tm) { eeErr('始まりの時刻を入れてください(時刻なしは「終日」)'); return; }
+  const body = {};
+  if (name !== t.name) body.summary = name;
+  // 何日にまたがる予定かは、そのまま保つ
+  const dd = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  if (eeAllOn) {
+    const span = wasAll ? Math.max(1, dd(t.rs, t.re || addDays(t.rs, 1))) : 1;
+    if (!wasAll || d !== t.rs || span !== dd(t.rs, t.re || addDays(t.rs, 1))) {
+      body.start = { date: d }; body.end = { date: addDays(d, span) };
+      if (!wasAll) { body.start.dateTime = null; body.end.dateTime = null; body.start.timeZone = null; body.end.timeZone = null; }
+    }
+  } else {
+    if (!te || te === tm) te = toHM(Math.min(toMin(tm) + 60, 23 * 60 + 59));
+    let ed = addDays(d, wasAll ? 0 : Math.max(0, dd(jstDate(t.rs), jstDate(t.re || t.rs))));
+    if (ed === d && te < tm) ed = addDays(d, 1);   // 23:00〜1:00 のように夜をまたぐ
+    const s = `${d}T${tm}:00+09:00`, e = `${ed}T${te}:00+09:00`;
+    if (wasAll || Date.parse(s) !== Date.parse(t.rs) || Date.parse(e) !== Date.parse(t.re)) {
+      body.start = { dateTime: s, timeZone: 'Asia/Tokyo' }; body.end = { dateTime: e, timeZone: 'Asia/Tokyo' };
+      if (wasAll) { body.start.date = null; body.end.date = null; }
+    }
+  }
+  const colChanged = eeCol !== t.cid, direct = evColDirect();
+  if (colChanged && direct) body.colorId = eeCol || null;
+  if (!Object.keys(body).length && !colChanged) { eeClose(); return; }
+  $('#eeSave').disabled = true;
+  try {
+    if (Object.keys(body).length) await gapi(`calendars/${encodeURIComponent(t.cal)}/events/${encodeURIComponent(t.id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+  } catch (err) {
+    $('#eeSave').disabled = false;
+    eeErr(err.auth ? 'カレンダーとのつながりが切れました。つなぎ直してからもう一度' : 'カレンダーに書けませんでした(' + (err.message || err) + ')');
+    return;
+  }
+  const loc = evColLocal();
+  if (colChanged && !direct) loc[t.id] = { c: eeCol, was: t.gcid };
+  else if (colChanged) delete loc[t.id];
+  evColSave(loc);
+  eeClose();
+  toast(colChanged && !direct ? '直しました(色はこの端末の中だけ)' : '直しました');
+  if (MONTH) { monthLoad(); return; }
+  if (!$('#planner').hidden) { await reloadDayItems(); plDirty = true; renderPlanner(); return; }
+  location.reload();
+}
+// 長押し(0.5秒)。指が動いたら(スクロール・スワイプ)取りやめ。長押しのあとの「押した」は起こさない
+let lpT = null, lpX = 0, lpY = 0, lpEl = null, lpEat = false;
+const LP_SEL = '[data-ev], .card[data-i], .pl-row[data-plrow]';
+function lpStop() { clearTimeout(lpT); lpT = null; lpEl?.classList.remove('lp-on'); lpEl = null; }
+document.addEventListener('pointerdown', e => {
+  lpEat = false; lpStop();
+  if (e.button > 0) return;
+  const el = e.target.closest(LP_SEL);
+  if (!el || e.target.closest('[data-drag], input, textarea, select, .pl-del') || !$('#evEdit').hidden) return;
+  const t = evTargetOf(el); if (!t) return;
+  lpX = e.clientX; lpY = e.clientY; lpEl = el; el.classList.add('lp-on');
+  lpT = setTimeout(() => { lpStop(); lpEat = true; evEditOpen(t); }, 500);
+}, true);
+document.addEventListener('pointermove', e => { if (lpT && Math.hypot(e.clientX - lpX, e.clientY - lpY) > 10) lpStop(); }, true);
+['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, lpStop, true));
+document.addEventListener('scroll', lpStop, true);
+document.addEventListener('click', e => { if (lpEat) { lpEat = false; e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener('contextmenu', e => { if (e.target.closest(LP_SEL)) e.preventDefault(); });
+$('#eeAll').addEventListener('click', () => { eeAll(!eeAllOn); if (!eeAllOn && !$('#eeTm').value) { $('#eeTm').value = '10:00'; $('#eeTe').value = '11:00'; } });
+$('#eeCols').addEventListener('click', e => { const b = e.target.closest('.ee-c'); if (!b) return; eeCol = b.dataset.c; $('#eeCols').querySelectorAll('.ee-c').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+$('#eeNote').addEventListener('click', e => { if (e.target.id === 'eeLink') appGLogin(); });
+$('#eeSave').addEventListener('click', evEditSave);
+$('#eeClose').addEventListener('click', eeClose);
+$('#evEdit').addEventListener('click', e => { if (e.target.id === 'evEdit') eeClose(); });
 // ---- 予定の種類と色(2026-12-04 Taku「グリーンエキスポは緑・ワタナベ歯科は青・ホンダと車まわりは黄」) ----
 // 対応表は data/event-kinds.json の1か所だけ(種類を足す時もそこ)。題名と場所の言葉で決める。
 // アプリは iPhone のカレンダーから予定を受け取るので、Google で予定1件ずつに塗った色が届かない。言葉で決めれば Safari 版とアプリで同じ色になる
@@ -3732,11 +3905,14 @@ async function monthRead(y, m) {
     // 色は Google カレンダーと同じにする(2026-12-11 Taku): 1) Google で予定に塗った色 2) 言葉で決まる種類(event-kinds.json。
     // アプリは iPhone のカレンダーから読むので予定の色が届かない。Mac の同期が同じ色を Google に塗っている) 3) カレンダーの色。濃くしない
     const kind = evKind(name, e.location);
-    const gcol = M_EVCOL[e.colorId];
-    const asKind = kind && (!gcol || String(kind.colorId) === String(e.colorId));
+    const cid = evColorOf(e);   // 長押しで直した色(この端末に覚えた分)も入れる
+    const gcol = M_EVCOL[cid];
+    const asKind = kind && (!gcol || String(kind.colorId) === String(cid));
     const col = gcol || (kind ? [kind.col, kind.name] : null);
     const tone = mTone(col ? col[0] : mCalHex(c));
-    const o = { t: name, s: mShort(name), k: asKind ? 'kind-' + kind.name : gcol ? 'e' + e.colorId : 'k' + c.id, lab: asKind ? (kind.mark || '') + kind.name : gcol ? gcol[1] : calLabel, bg: tone.bg, fg: tone.fg };
+    const o = { t: name, s: mShort(name), k: asKind ? 'kind-' + kind.name : gcol ? 'e' + cid : 'k' + c.id, lab: asKind ? (kind.mark || '') + kind.name : gcol ? gcol[1] : calLabel, bg: tone.bg, fg: tone.fg };
+    // 長押しで直す時に使う(どのカレンダーのどの予定か・元の時刻・色)
+    Object.assign(o, { cal: c.id, cl: calLabel, id: e.id, cw: c.accessRole === 'owner' || c.accessRole === 'writer', rs: e.start?.dateTime || e.start?.date, re: e.end?.dateTime || e.end?.date, cid, gcid: e.colorId || '', ch: mCalHex(c) });
     if (asKind && kind.mark) o.mk = kind.mark;
     if (/^【仮】/.test(name)) o.tent = 1;
     if (e.location) o.p = e.location;
@@ -3817,7 +3993,7 @@ function mTimeOf(ev, k) {
 function mRows(k) {
   const list = mEvOn(k);
   if (!list.length) return `<p class="m-empty">${mKind !== 'trip' ? '予定はありません' : mTripsOn(k).length ? '行き先はまだ入っていません' : 'この日は旅行がありません'}</p>`;
-  return '<ul class="m-rows">' + list.map(ev => `<li class="m-row${ev.tent ? ' tentrow' : ''}${ev.draft ? ' draftrow' : ''}" style="--bar:${ev.bg}"><span class="t">${mTimeOf(ev, k)}</span><span class="n">${esc(ev.t)}</span>${ev.p ? `<span class="p">${esc(ev.p)}</span>` : ev.place ? '<span class="p">行きたい場所</span>' : ''}</li>`).join('') + '</ul>';
+  return '<ul class="m-rows">' + list.map(ev => `<li class="m-row${ev.tent ? ' tentrow' : ''}${ev.draft ? ' draftrow' : ''}"${mEvAttr(ev)} style="--bar:${ev.bg}"><span class="t">${mTimeOf(ev, k)}</span><span class="n">${esc(ev.t)}</span>${ev.p ? `<span class="p">${esc(ev.p)}</span>` : ev.place ? '<span class="p">行きたい場所</span>' : ''}</li>`).join('') + '</ul>';
 }
 // 旅行の期間の帯(月のマスの一番上)。名前は旅行の初日・週の頭・月の頭に出し、となりのマスへはみ出して読めるようにする
 function mBands(k, d) {
@@ -3864,7 +4040,7 @@ function monthRender() {
   for (let d = 1; d <= days; d++) {
     const k = mKey(mY, mM, d), list = mEvOn(k), hol = mData.hol[k];
     const bands = mBands(k, d), room = bands ? maxN - 1 : maxN;
-    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.draft ? ' draft' : ''}${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}" style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${ev.mk ? esc(ev.mk) : ''}${esc(ev.s)}</span>`).join('');
+    const chips = list.slice(0, room).map(ev => `<span class="m-chip${ev.draft ? ' draft' : ''}${ev.tent ? ' tent' : ''}${ev.place ? ' place' : ''}${ev.trip ? ' trip' : ''}"${mEvAttr(ev)} style="${ev.place ? '' : ev.trip ? `--bar:${ev.bg}` : `background:${ev.bg};color:${ev.fg}`}">${ev.all || !ev.tm || (ev.e && k > ev.d) ? '' : `<span class="tm">${esc(ev.tm)}</span>`}${ev.mk ? esc(ev.mk) : ''}${esc(ev.s)}</span>`).join('');
     const more = list.length > room ? `<span class="m-more">ほか${list.length - room}件</span>` : '';
     h += `<button type="button" class="m-day ${mCls(k)}${k === today ? ' today' : ''}${k === mSel ? ' sel' : ''}" data-k="${k}" aria-label="${d}日 ${mKind === 'trip' ? '行き先' : '予定'}${list.length}件"><span class="m-dn"><span>${d}</span></span>${hol ? `<span class="m-hn${hol.red ? '' : ' plain'}">${esc(hol.n)}</span>` : ''}${bands}${chips}${more}</button>`;
   }
@@ -4311,7 +4487,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-11-gcolor';
+const BUILD = '2026-12-11-longedit';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
