@@ -4417,7 +4417,9 @@ function monthRender() {
   $('#mListView').innerHTML = l || `<p class="m-empty">${mKind === 'trip' ? 'この月に旅行はありません' : mState === 'reading' ? '読みこみ中…' : '表示する予定がありません'}</p>`;
   $('#mNote').textContent = mKind === 'trip'
     ? '旅行の期間を色の帯で、その日の行き先を帯の下に出しています。日付を押すと、その日の行き先と「何日目の画面を開く」ボタンが出ます。「🏠 日常」に切りかえると、カレンダーの予定と行きたい場所が出ます。'
-    : (mState === 'reading' ? '読みこみ中… ' : mState === 'on' ? `Google カレンダーから読みました(${mAtText(mData.at)})。` : '') +
+    : (mState === 'reading' ? '読みこみ中… ' : mState === 'on' ? `Google カレンダーから読みました(${mAtText(mData.at)})。`
+      // 読めなかった時は、端末に覚えた古い分を出していると必ず書く(2026-12-15 iPad だけ古いまま気づけなかった)
+      : mData.at ? `⚠️ いま読めませんでした。${mAtText(mData.at)} に読んだ分を出しています(下に引くと読み直します)。` : '') +
     '枠だけの札は、日常の画面で足した行きたい場所です。色は Google カレンダーと同じです(予定に付けた色、なければカレンダーの色)。点線の枠は【仮】の予定です。色のボタンを押すと、その色の予定を隠したり出したりできます。予定はこの端末の中にだけ覚えます(公開のページには入りません)。';
 }
 // その月を出す: 端末に覚えた分をすぐ出し、つながっていれば読み直して出し直す
@@ -4848,7 +4850,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-18-candel';
+const BUILD = '2026-12-18-monthstale';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
