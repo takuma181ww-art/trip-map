@@ -506,6 +506,14 @@
   .stock-top { display: flex; gap: 8px; }
   #stockSheet .stock-top #stockQ { flex: 1; min-width: 0; width: auto; margin: 0; }
   #stockSheet .stock-top select { flex: none; width: auto; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; font-size: 16px; padding: 0 6px; }
+  /* 国・エリア・地区・ジャンル・状態・並び(2026-12-15 Taku「候補が増えて見返しづらい」) */
+  .stock-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .stock-filters select { width: 100%; min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; font-size: 16px; padding: 8px 6px; }
+  .stock-filters select.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .stock-count { margin: 6px 2px 0; font-size: 12px; color: var(--sub); display: flex; justify-content: space-between; gap: 8px; }
+  .stock-count button { border: 0; background: none; color: var(--accent); font-family: inherit; font-size: 12px; padding: 0; }
+  .sheet-wrap .found b .tg { width: auto; white-space: nowrap; }
+  .sheet-wrap .found .gn { display: inline-block; width: auto; text-align: left; white-space: nowrap; margin-right: 4px; padding: 0 5px; border-radius: 6px; font-size: 11px; background: var(--line); color: var(--sub); }
   .pin.stock { width: 20px; height: 20px; font-size: 10px; border-width: 2px; border-style: dashed; opacity: .6; box-shadow: none; }
   .pin.stock.mada { opacity: .9; border-style: solid; }
 
@@ -826,9 +834,17 @@
   <div class="sheet" role="dialog" aria-label="ストックから足す">
     <h2>ストックから足す</h2>
     <div class="stock-top">
-      <input id="stockQ" type="search" enterkeyhint="search" placeholder="エリアやお店の名前(例: 丸の内・カフェ)" aria-label="ストックをしぼる">
-      <select id="stockF" aria-label="まだ・完了でしぼる"><option value="">すべて</option><option value="mada">まだ</option><option value="done">完了</option></select>
+      <input id="stockQ" type="search" enterkeyhint="search" placeholder="お店の名前やメモで探す(例: そば・明洞)" aria-label="ストックをしぼる">
     </div>
+    <div class="stock-filters">
+      <select id="stockC" aria-label="国でしぼる"></select>
+      <select id="stockA" aria-label="エリアでしぼる"></select>
+      <select id="stockT" aria-label="地区・市区町村でしぼる"></select>
+      <select id="stockG" aria-label="ジャンルでしぼる"></select>
+      <select id="stockF" aria-label="状態でしぼる"><option value="">状態: すべて</option><option value="mada">行ってない(全部)</option><option value="cand">候補</option><option value="mada1">まだ</option><option value="kaku">確認中</option><option value="none">印なし</option><option value="done">行った(完了)</option></select>
+      <select id="stockS" aria-label="並び"><option value="">並び: おすすめ</option><option value="near">並び: 近い順</option></select>
+    </div>
+    <div class="stock-count"><span id="stockN"></span><button type="button" id="stockReset">しぼりを戻す</button></div>
     <ul class="found" id="stockList"></ul>
     <p class="hint">TakuVLOG トラベルリストの写しです(家族のカレンダーにつないだ人だけが読めます)。お店を押すと、場所を確かめてからこの日に足します。右の「まだ」「完了」を押すと入れかわります(まちがえたら、もう一度押すと戻ります。トラベルリストにも数時間のうちに写ります)。</p>
     <div class="row"><button type="button" data-act="close">やめる</button></div>
@@ -2204,19 +2220,129 @@ function showStock() {
 const stockRank = e => (stockDone(e) ? 3 : stockMarks()[markKey(e)] ? 0 : ({ 'まだ': 0, '': 1, '確認中': 2 })[e.t] ?? 1) + (stockDist(e) < Infinity && stockDist(e) > 50000 ? 10 : 0);
 const stockDist = e => me && e.lat != null ? meters({ lat: me[0], lng: me[1] }, e) : Infinity;
 const stockPlanned = e => items.some(it => it.name && (it.name === e.n || it.name.includes(e.n) || e.n.includes(it.name)));
+// ---- 国・エリア・地区・ジャンル・状態でしぼる(2026-12-15 Taku「候補が増えて上から下へ読むのがつらい。今いる所から次を決めたい」) ----
+// データ(リスト・stock.enc・同期)は変えず、写しの中身から読み取る。リストに「#カフェ」などの印や、e.co(国)・e.ar(エリア)・e.ct(地区)・e.g(ジャンルの配列)が
+// 入っていればそれを先に使う(今後リストに足せば、そのまま効く)。分からないものは無理に分けず「未分類」「地区なし」にする。
+// 判定の確かめ: tmp/stock-filters/check.js(今のストックで数を出す)
+const STOCK_GENRES = ['カフェ', 'ごはん', '観光', '買い物', '屋内', '散歩', '休憩'];
+const STOCK_GENRE_WORDS = {
+  'カフェ': /カフェ|cafe|café|coffee|珈琲|コーヒー|喫茶|ティールーム|スタバ|スターバックス|ドトール|コメダ|タリーズ|ブルーボトル|ロースター|ベーカリー|パティスリー|スイーツ|ケーキ|ジェラート|かき氷|ドーナツ|ベーグル|ブレッド|bread|bakery|ティー(?!シャツ)/i,
+  'ごはん': /そば|蕎麦|ラーメン|らーめん|拉麺|寿司|鮨|焼肉|焼き肉|食堂|定食|レストラン|ランチ|ディナー|うどん|カレー|居酒屋|料理|ビストロ|トラットリア|リストランテ|ピザ|ピッツァ|ハンバーグ|ハンバーガー|バーガー|とんかつ|天ぷら|天丼|焼き?鳥|ダイニング|グリル|クッパ|サムギョプサル|チキン|冷麺|ビビンバ|ポッサム|カルビ|餃子|麺|丼|鍋|ステーキ|ビュッフェ|ブッフェ|バル|酒場|屋台|トッポギ|キンパ|スンデ|タッカンマリ|ソルロンタン|カンジャンケジャン|肉|魚|海鮮|フード|grill|kitchen|restaurant|ramen|dining/i,
+  '観光': /城|寺|神社|大社|神宮|宮(?!前)|美術館|博物館|資料館|記念館|ミュージアム|museum|タワー|展望|公園|庭園|旧|遺跡|通り|街並み|商店街|市場|ギャラリー|景色|夜景|ライトアップ|観光|名所/i,
+  '買い物': /アウトレット|モール|百貨店|デパート|ショップ|shop|store|ストア|雑貨|書店|本屋|ブックス|books|アトレ|ラゾーナ|ルミネ|パルコ|マルイ|伊勢丹|高島屋|大丸|三越|セレクト|オリーブヤング|ダイソー|無印|ユニクロ|専門店|お土産|みやげ|市場|商店街|プラザ|ギフト|アパレル|ブランド|免税/i,
+  '屋内': /美術館|博物館|資料館|記念館|ミュージアム|museum|モール|百貨店|デパート|アトレ|ラゾーナ|ルミネ|パルコ|伊勢丹|高島屋|大丸|三越|地下街|屋内|雨でも|ギャラリー|水族館|映画/i,
+  '散歩': /通り|公園|庭園|散歩|散策|川沿い|遊歩道|商店街|路地|街並み|小道|並木|清渓川/i,
+  '休憩': /休憩|ひと休み|一休み|休める|ラウンジ|座れる|足湯|ベンチ/i,
+};
+const STOCK_COUNTRY = { jp: '日本', kr: '韓国' };
+const stockMetaCache = new WeakMap();   // 写しの中には書かない(localStorage の写しを汚さない)
+const stockTags = e => (`${e.m || ''} ${e.s || ''}`.match(/#[^\s#。、,(()]+/g) || []).map(t => t.slice(1));
+function stockMeta(e) {
+  if (stockMetaCache.has(e)) return stockMetaCache.get(e);
+  const tags = stockTags(e);
+  const country = e.co || (e.c === 'kr' ? 'kr' : 'jp');
+  const area = (e.ar || (e.a || '').replace(/[((].*/, '')).trim() || 'そのほか';
+  // 地区: リストに書いた値 → 住所の市区町村(日本)→ 小見出し(ソウルの明洞など)→ 見出しのかっこの中
+  let city = e.ct || '';
+  if (!city && country === 'jp') {
+    const addr = `${(e.q || '').replace(e.n, ' ')} ${e.m || ''}`;
+    const m = /(?:[都道府県。、・]|^|\s)([^\s\d0-9、。・,(()#:：]{1,5}?市)?([^\s\d0-9、。・,(()#:：]{1,4}?[区町村])(?=[^\s\d0-9、。・,(()#]{0,8}[\d0-9一二三四五六七八九十])/.exec(addr);
+    if (m && !/地区|方面|周辺/.test(m[2])) city = (m[1] && /区$/.test(m[2]) ? m[2] : (m[1] || m[2]));
+    else { const c2 = /([^\s\d0-9、。・,(()#:：都道府県]{1,4}市)(?=[^\s\d0-9、。・,(()#]{0,8}[\d0-9])/.exec(addr); if (c2) city = c2[1]; }
+  }
+  if (!city && e.s && !/おすすめ|分から|そのほか|その他/.test(e.s)) city = e.s.replace(/[((].*/, '').replace(/^\[|\]$/g, '').trim();
+  if (!city) { const p = /[((]([^))]+)[))]/.exec(e.a || ''); if (p) city = p[1].split('・')[0].trim(); }
+  // ジャンル: リストの印(#カフェ など)・e.g → 名前のことば(小見出しは場所の名前なので使わない)→ 名前で分からない時だけ説明の1文目(カフェ・ごはんだけ)
+  let genres = STOCK_GENRES.filter(g => tags.includes(g) || (g === 'ごはん' && tags.includes('食事')));
+  if (Array.isArray(e.g)) genres = [...new Set([...genres, ...e.g.filter(g => STOCK_GENRES.includes(g))])];
+  if (!genres.length) {
+    genres = STOCK_GENRES.filter(g => STOCK_GENRE_WORDS[g].test(e.n));
+    if (genres.includes('カフェ') || genres.includes('ごはん')) genres = genres.filter(g => g !== '観光' && g !== '散歩');   // 「〜公園店」「〜ミュージアム」の食べる店
+    if (e.s && /アトレ|ラゾーナ|モール|アウトレット|百貨店|ルミネ|駅ビル/.test(e.s) && !genres.includes('屋内')) genres.push('屋内');
+    if (!genres.length) {
+      const first = (e.m || '').replace(/#[^\s#。]+/g, '').split('。')[0];
+      genres = ['カフェ', 'ごはん'].filter(g => STOCK_GENRE_WORDS[g].test(first));
+    }
+  }
+  const r = { country, area, city, genres, cand: tags.includes('候補') || e.k === 1 };
+  stockMetaCache.set(e, r);
+  return r;
+}
+// 状態: 行った(完了)/ 候補(#候補)/ まだ / 確認中 / 印なし。押した印(端末)を先に見る
+function stockState(e) {
+  if (stockDone(e)) return 'done';
+  const mk = stockMarks()[markKey(e)];
+  if (mk || e.t === 'まだ') return 'mada1';
+  if (e.t === '確認中') return 'kaku';
+  if (stockMeta(e).cand) return 'cand';
+  return 'none';
+}
+const stockInKorea = () => me && me[0] > 33 && me[0] < 38.7 && me[1] > 124.5 && me[1] < 131;
+// プルダウンの中身を、今の国・エリアに合わせて作り直す(件数つき。選んでいた値は残せる時だけ残す)
+function fillStockSelect(sel, head, pairs, keep) {
+  sel.innerHTML = `<option value="">${esc(head)}</option>` + pairs.map(([v, label, n]) => `<option value="${esc(v)}">${esc(label)}(${n})</option>`).join('');
+  sel.value = pairs.some(p => p[0] === keep) ? keep : '';
+  sel.classList.toggle('on', !!sel.value);
+}
+function countBy(list, f) { const m = new Map(); list.forEach(e => [].concat(f(e)).forEach(k => m.set(k, (m.get(k) || 0) + 1))); return m; }
+function updateStockFilters() {
+  const cSel = $('#stockC'), aSel = $('#stockA'), tSel = $('#stockT'), gSel = $('#stockG');
+  const cBy = countBy(stock, e => stockMeta(e).country);
+  const cKeep = cSel.dataset.init ? cSel.value : (stockInKorea() && cBy.get('kr') ? 'kr' : 'jp');   // 初めは日本(韓国にいる時は韓国)
+  cSel.innerHTML = [...cBy].map(([c, n]) => `<option value="${c}">${STOCK_COUNTRY[c] || c}(${n})</option>`).join('') + `<option value="*">国: すべて(${stock.length})</option>`;
+  cSel.value = cBy.has(cKeep) || cKeep === '*' ? cKeep : (cBy.has('jp') ? 'jp' : '*');
+  cSel.dataset.init = '1';
+  const inC = stock.filter(e => cSel.value === '*' || stockMeta(e).country === cSel.value);
+  fillStockSelect(aSel, 'エリア: すべて', [...countBy(inC, e => stockMeta(e).area)].map(([a, n]) => [a, a, n]), aSel.value);
+  const inA = inC.filter(e => !aSel.value || stockMeta(e).area === aSel.value);
+  if (aSel.value) {
+    const pairs = [...countBy(inA, e => stockMeta(e).city || '')].map(([t, n]) => [t || '-', t || '地区なし', n]);
+    fillStockSelect(tSel, '地区: すべて', pairs.length > 1 ? pairs : [], tSel.value);
+    tSel.disabled = pairs.length <= 1;
+    if (pairs.length <= 1) tSel.options[0].text = '地区: 1つだけ';
+  } else { fillStockSelect(tSel, '地区: エリアを選ぶと出ます', [], ''); tSel.disabled = true; }
+  const inT = inA.filter(e => !tSel.value || (stockMeta(e).city || '-') === tSel.value);
+  const gBy = countBy(inT, e => stockMeta(e).genres.length ? stockMeta(e).genres : '-');
+  fillStockSelect(gSel, 'ジャンル: すべて', [...STOCK_GENRES, '-'].filter(g => gBy.has(g)).map(g => [g, g === '-' ? '未分類' : g, gBy.get(g)]), gSel.value);
+  $('#stockF').classList.toggle('on', !!$('#stockF').value);
+  $('#stockS').classList.toggle('on', !!$('#stockS').value);
+}
+function stockFilterOf() {
+  return { c: $('#stockC').value, a: $('#stockA').value, t: $('#stockT').value, g: $('#stockG').value, f: $('#stockF').value };
+}
+function stockMatch(e, F) {
+  const mt = stockMeta(e);
+  if (F.c && F.c !== '*' && mt.country !== F.c) return false;
+  if (F.a && mt.area !== F.a) return false;
+  if (F.t && (mt.city || '-') !== F.t) return false;
+  if (F.g && !(F.g === '-' ? !mt.genres.length : mt.genres.includes(F.g))) return false;
+  if (F.f) { const s = stockState(e); if (F.f === 'mada' ? s === 'done' : s !== F.f) return false; }
+  return true;
+}
 function renderStockList() {
-  const q = $('#stockQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean), f = $('#stockF').value;
+  updateStockFilters();
+  const q = $('#stockQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean), F = stockFilterOf(), near = $('#stockS').value === 'near';
+  const hit = e => q.every(w => { const mt = stockMeta(e); return `${e.n} ${e.a} ${e.s || ''} ${e.m} ${mt.city} ${mt.genres.join(' ')} ${STOCK_COUNTRY[mt.country] || ''}`.toLowerCase().includes(w); });
   const list = stock.map((e, k) => ({ e, k }))
-    .filter(({ e }) => q.every(w => `${e.n} ${e.a} ${e.s || ''} ${e.m}`.toLowerCase().includes(w)))
-    .filter(({ e }) => !f || (f === 'done') === stockDone(e))
-    .sort((a, b) => stockRank(a.e) - stockRank(b.e) || stockDist(a.e) - stockDist(b.e) || a.k - b.k);
-  $('#stockList').innerHTML = list.slice(0, 80).map(({ e, k }) => {
-    const d = stockDist(e);
-    const dn = stockDone(e);
-    return `<li class="stk${dn ? ' done' : ''}" data-k="${k}"><div class="tx"><b>${esc(e.n)}</b>` +
-      `<small>${esc(e.a.replace(/[((].*/, ''))}${e.s ? '・' + esc(e.s) : ''}${d < Infinity ? `・約${d < 950 ? Math.round(d / 50) * 50 + 'm' : (d / 1000).toFixed(1) + 'km'}` : ''}${e.m ? ' — ' + esc(e.m.slice(0, 44)) : ''}</small></div>` +
+    .filter(({ e }) => hit(e) && stockMatch(e, F))
+    .sort(near ? (a, b) => stockDist(a.e) - stockDist(b.e) || stockRank(a.e) - stockRank(b.e) || a.k - b.k
+               : (a, b) => stockRank(a.e) - stockRank(b.e) || stockDist(a.e) - stockDist(b.e) || a.k - b.k);
+  const MAX = 80;
+  $('#stockN').textContent = `${list.length}件${list.length > MAX ? `(上から${MAX}件)` : ''}・位置なし${list.filter(x => x.e.lat == null).length}件` + (near && !me ? '・今いる所が分からないので、おすすめ順' : '');
+  const anyF = q.length || F.a || F.t || F.g || F.f || near;
+  $('#stockReset').hidden = !anyF;
+  $('#stockList').innerHTML = list.slice(0, MAX).map(({ e, k }) => {
+    const d = stockDist(e), mt = stockMeta(e);
+    const dn = stockDone(e), st = stockState(e);
+    const badge = st === 'cand' ? '<span class="tg">候補</span>' : st === 'kaku' ? '<span class="tg">確認中</span>' : '';
+    return `<li class="stk${dn ? ' done' : ''}" data-k="${k}"><div class="tx"><b>${esc(e.n)}${badge}</b>` +
+      `<small>${mt.genres.map(g => `<span class="gn">${esc(g)}</span>`).join('')}${esc(mt.area)}${mt.city ? '・' + esc(mt.city) : ''}${d < Infinity ? `・約${d < 950 ? Math.round(d / 50) * 50 + 'm' : (d / 1000).toFixed(1) + 'km'}` : e.lat == null ? '・位置なし' : ''}${e.m ? ' — ' + esc(e.m.replace(/#[^\s#。]+\s*/g, '').replace(/^[。\s]+/, '').slice(0, 44)) : ''}</small></div>` +
       `<button type="button" class="tgb${dn ? ' done' : ''}" data-tg aria-label="${dn ? '完了(押すと「まだ」に戻す)' : 'まだ(押すと「完了」にする)'}">${dn ? '完了' : 'まだ'}</button></li>`;
-  }).join('') || '<li><small>当てはまるお店がありません。ことばやしぼり方を変えてください。</small></li>';
+  }).join('') || (() => {
+    // 0件の時: 国のしぼりを外せば見つかるなら、そう伝える(韓国のお店を日本のままで探した時など)
+    const other = F.c && F.c !== '*' ? stock.filter(e => hit(e) && stockMeta(e).country !== F.c).length : 0;
+    return `<li><small>当てはまるお店がありません。${other ? `ほかの国に${other}件あります(国を「すべて」に)。` : 'ことばやしぼり方を変えてください。'}</small></li>`;
+  })();
 }
 // ---- まだ ⇄ 完了 を押して変える(2026-11-23 Taku「実はもう行った店・押しまちがえた店を、その場で直せるように」) ----
 // 押した印はこの端末に覚え(すぐ色が変わる)、家族のカレンダーの 2020-01-02 の予定「トラベラーの印」の説明にも1行ずつ書く。
@@ -2319,10 +2445,19 @@ function setupStock() {
       await loadStock();
       if (!stock.length) { try { localStorage.removeItem(STOCK_KEY); } catch (e) {} alert('鍵が合いませんでした。リンクをもう一度コピーして貼ってください'); return; }
     }
-    $('#stockQ').value = ''; $('#stockF').value = ''; renderStockList(); $('#stockSheet').hidden = false;
+    $('#stockQ').value = ''; renderStockList(); $('#stockSheet').hidden = false;   // しぼり(国・エリアなど)は開き直しても残す。戻す時は「しぼりを戻す」
   });
   $('#stockQ').addEventListener('input', renderStockList);
-  $('#stockF').addEventListener('change', renderStockList);
+  ['#stockC', '#stockA', '#stockT', '#stockG', '#stockF', '#stockS'].forEach(s => $(s).addEventListener('change', ev => {
+    if (s === '#stockC') { $('#stockA').value = ''; $('#stockT').value = ''; }
+    if (s === '#stockA') $('#stockT').value = '';
+    renderStockList();
+  }));
+  $('#stockReset').addEventListener('click', () => {
+    $('#stockQ').value = ''; ['#stockA', '#stockT', '#stockG', '#stockF', '#stockS'].forEach(s => { $(s).value = ''; });
+    delete $('#stockC').dataset.init;   // 国も初めの値(日本・韓国にいれば韓国)に戻す
+    renderStockList();
+  });
   $('#stockList').addEventListener('click', ev => {
     const li = ev.target.closest('li[data-k]');
     if (!li) return;
@@ -4487,7 +4622,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-11-longedit';
+const BUILD = '2026-12-15-stockfilter';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
