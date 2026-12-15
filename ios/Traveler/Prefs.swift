@@ -2,13 +2,14 @@ import SwiftUI
 
 /// 起動した時に開く画面
 enum Screen: String, CaseIterable, Identifiable {
-    case trip, daily, month
+    case trip, daily, month, stock   // stock = トラベルリストの写し(日常の画面でストックを開く。2026-12-15)
     var id: String { rawValue }
     var label: String {
         switch self {
         case .trip: return "✈︎ 旅行"
         case .daily: return "🏠 日常"
         case .month: return "📅 月"
+        case .stock: return "⭐ ストック"
         }
     }
 }

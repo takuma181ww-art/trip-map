@@ -76,12 +76,16 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     /// 今のページのモード(?mode=)
     var shownMode: Screen? {
         guard let u = web.url, let c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
+        if c.queryItems?.contains(where: { $0.name == "stock" && $0.value == "1" }) == true { return .stock }
         return c.queryItems?.first { $0.name == "mode" }.flatMap { Screen(rawValue: $0.value ?? "") }
     }
 
     func open(_ s: Screen, date: String? = nil) {
         var c = URLComponents(string: Self.base)!
-        c.queryItems = [URLQueryItem(name: "mode", value: s.rawValue)] + (date.map { [URLQueryItem(name: "date", value: $0)] } ?? [])
+        // ストックは日常の画面に「stock=1」を付けて開く(ページが一覧と地図を出す)。古いページは日常の画面をそのまま出すだけ
+        c.queryItems = [URLQueryItem(name: "mode", value: s == .stock ? Screen.daily.rawValue : s.rawValue)]
+            + (date.map { [URLQueryItem(name: "date", value: $0)] } ?? [])
+            + (s == .stock ? [URLQueryItem(name: "stock", value: "1")] : [])
         web.load(URLRequest(url: c.url!))
     }
 
@@ -161,7 +165,7 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     private func showLoadError(_ error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }   // 別のページへ移った時の取りやめは、まちがいではない
         let back = (web.url?.absoluteString).flatMap { isOurs(URL(string: $0)) && $0.hasPrefix("http") ? $0 : nil }
-            ?? Self.base + "?mode=" + (Router.shared.tab.rawValue)
+            ?? Self.base + "?mode=" + (Router.shared.tab == .stock ? "daily&stock=1" : Router.shared.tab.rawValue)
         let html = """
             <meta name=viewport content="width=device-width,initial-scale=1">
             <body style="font:17px -apple-system;padding:40px 24px;color:#333;background:#f4f3ef">

@@ -59,6 +59,7 @@ private struct BottomBar: View {
             tab(.trip, "旅行", "airplane")
             tab(.daily, "日常", "house.fill")
             tab(.month, "月", "calendar")
+            tab(.stock, "ストック", "star.fill")   // トラベルリストの候補を地図で眺めて、日を選んで足す(2026-12-15)
             // 「入れる」タブはやめた(2026-12-11 Taku)。月・日常・旅行の赤いボタンから入れる画面(カレンダー付き)を開く
             button("設定", "gearshape") { showSettings = true }
         }

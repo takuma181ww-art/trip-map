@@ -516,6 +516,13 @@
   .sheet-wrap .found .gn { display: inline-block; width: auto; text-align: left; white-space: nowrap; margin-right: 4px; padding: 0 5px; border-radius: 6px; font-size: 11px; background: var(--line); color: var(--sub); }
   .pin.stock { width: 20px; height: 20px; font-size: 10px; border-width: 2px; border-style: dashed; opacity: .6; box-shadow: none; }
   .pin.stock.mada { opacity: .9; border-style: solid; }
+  .pin.stock.all { opacity: 1; border-style: solid; }
+  .stock-plan { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .stock-plan button { flex: 1; min-width: 0; border: 1px solid var(--accent); border-radius: 10px; background: var(--card); color: var(--accent); font-family: inherit; font-size: 15px; font-weight: 700; padding: 9px 6px; }
+  .stock-plan label { flex: none; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); margin: 0; }
+  .stock-plan input { width: auto; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; font-size: 15px; padding: 6px 4px; }
+  .found .gm { flex: none; border: 1px solid var(--line); border-radius: 16px; padding: 8px 9px; font-size: 12px; font-weight: 700; color: var(--sub); text-decoration: none; background: var(--card); }
+  .drop-pop .gml { display: block; margin-top: 6px; font-size: 13px; text-align: center; }
 
   /* ---- 月の画面(大きな字の月カレンダー。2026-12-03 Taku「老眼で Google の月表示が読めない」) ----
      白い紙に黒い字・日曜と祝日は赤・土曜は青・予定は色の塗りつぶし。字は BIZ UDPGothic、大きさは3段階 */
@@ -845,6 +852,11 @@
       <select id="stockS" aria-label="並び"><option value="">並び: おすすめ</option><option value="near">並び: 近い順</option></select>
     </div>
     <div class="stock-count"><span id="stockN"></span><button type="button" id="stockReset">しぼりを戻す</button></div>
+    <!-- 地図で眺める・入れる日を選ぶ(2026-12-15 Taku「地図と一緒に眺めて、候補から予定へつなげたい」) -->
+    <div class="stock-plan">
+      <button type="button" id="stockMapBtn">🗺 しぼった候補を地図に出す</button>
+      <label>入れる日<input id="stockDay" type="date"></label>
+    </div>
     <ul class="found" id="stockList"></ul>
     <p class="hint">TakuVLOG トラベルリストの写しです(家族のカレンダーにつないだ人だけが読めます)。お店を押すと、場所を確かめてからこの日に足します。右の「まだ」「完了」を押すと入れかわります(まちがえたら、もう一度押すと戻ります。トラベルリストにも数時間のうちに写ります)。</p>
     <div class="row"><button type="button" data-act="close">やめる</button></div>
@@ -2165,6 +2177,33 @@ function setupDailyAdd() {
 const STOCK_KEY = 'stock-key', STOCK_CACHE = 'stock-cache';
 const STOCK_NEAR_M = 3000, STOCK_PIN_MAX = 12;
 let stock = [], stockLayer = null, stockDrawnAt = null;
+const STOCK_PICK = 'stock-pick';
+// アプリの「ストック」タブ(?mode=daily&stock=1。2026-12-15 Taku「トラベルリストをタブとして」)。開いたらストックをすぐ出す
+const STOCK_TAB = new URLSearchParams(location.search).get('stock') === '1';
+// しぼった候補を全部、地図にピンで出す(近い★12個の代わり)。今いる所と、その日の予定も入るように寄せる
+function showStockOnMap(list) {
+  if (!map) return;
+  const pts = list.filter(x => x.e.lat != null).slice(0, 150);
+  $('#stockSheet').hidden = true;
+  if (!pts.length) { toast('地図に出せる候補がありません(位置なしだけでした)'); return; }
+  stockAllOn = true;
+  if (stockLayer) stockLayer.remove();
+  stockLayer = L.layerGroup(pts.map(({ e, k }) => {
+    const d = stockDist(e), dn = stockDone(e);
+    const m = L.marker([e.lat, e.lng], { icon: L.divIcon({ className: '', html: `<div class="pin stock all${dn ? '' : ' mada'}">★</div>`, iconSize: [20, 20], iconAnchor: [10, 10] }),
+      zIndexOffset: -500, keyboard: false, title: e.n });
+    m.bindPopup(`<div class="drop-pop"><b>${esc(e.n)}</b><small>${esc(stockMeta(e).genres.join('・'))}${d < Infinity ? `・今いる所から約${d < 950 ? Math.round(d / 50) * 50 + 'm' : (d / 1000).toFixed(1) + 'km'}` : ''}・だいたいの位置${e.m ? '<br>' + esc(e.m.replace(/#[^\s#。]+\s*/g, '').slice(0, 60)) : ''}</small>` +
+      `<button type="button">${esc(stockDayLabel())}に足す</button><a class="gml" href="${esc(stockGmap(e))}" target="_blank" rel="noopener">Google マップで開く</a></div>`);
+    m.on('popupopen', ev => { const b = ev.popup.getElement()?.querySelector('button'); if (b) b.onclick = () => pickStock(stock[k]); });
+    return m;
+  })).addTo(map);
+  const b = L.latLngBounds(pts.map(x => [x.e.lat, x.e.lng]));
+  if (me && pts.some(x => stockDist(x.e) < 30000)) b.extend(me);   // 今いる所が近ければ一緒に入れる(ホテルなどとの位置関係)
+  places().forEach(p => { if (meters(p, { lat: b.getCenter().lat, lng: b.getCenter().lng }) < 30000) b.extend([p.lat, p.lng]); });   // その日の予定(ホテルなど)も
+  map.fitBounds(b, { padding: [40, 40], maxZoom: 16 });
+  toast(`候補を${pts.length}件、地図に出しました(★を押すと足せます)`);
+}
+const stockDayLabel = () => { const d = $('#stockDay')?.value; return !d || d === data?.date ? 'この日' : `${+d.slice(5, 7)}/${+d.slice(8, 10)}`; };
 const b64bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 // 鍵は「#stockkey=…」の付いたリンクを1回開くと、この端末に入る(「#」より後ろはサーバーに送られない)。入れたらすぐ住所から消す
 (() => {
@@ -2217,6 +2256,8 @@ function showStock() {
   drawStockPins(true);
 }
 // 並び: まだ → 印なし → 確認中 → 行った。今いる所から 50km より遠いお店(旅先の分)は下へ
+let stockAllOn = false;   // 「地図に出す」で、しぼった候補を全部出している間
+const stockGmap = e => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.q || `${e.n} ${e.a || ''}`.trim());
 const stockRank = e => (stockDone(e) ? 3 : stockMarks()[markKey(e)] ? 0 : ({ 'まだ': 0, '': 1, '確認中': 2 })[e.t] ?? 1) + (stockDist(e) < Infinity && stockDist(e) > 50000 ? 10 : 0);
 const stockDist = e => me && e.lat != null ? meters({ lat: me[0], lng: me[1] }, e) : Infinity;
 const stockPlanned = e => items.some(it => it.name && (it.name === e.n || it.name.includes(e.n) || e.n.includes(it.name)));
@@ -2328,6 +2369,7 @@ function renderStockList() {
     .sort(near ? (a, b) => stockDist(a.e) - stockDist(b.e) || stockRank(a.e) - stockRank(b.e) || a.k - b.k
                : (a, b) => stockRank(a.e) - stockRank(b.e) || stockDist(a.e) - stockDist(b.e) || a.k - b.k);
   const MAX = 80;
+  renderStockList.last = list;   // 「地図に出す」で使う
   $('#stockN').textContent = `${list.length}件${list.length > MAX ? `(上から${MAX}件)` : ''}・位置なし${list.filter(x => x.e.lat == null).length}件` + (near && !me ? '・今いる所が分からないので、おすすめ順' : '');
   const anyF = q.length || F.a || F.t || F.g || F.f || near;
   $('#stockReset').hidden = !anyF;
@@ -2337,6 +2379,7 @@ function renderStockList() {
     const badge = st === 'cand' ? '<span class="tg">候補</span>' : st === 'kaku' ? '<span class="tg">確認中</span>' : '';
     return `<li class="stk${dn ? ' done' : ''}" data-k="${k}"><div class="tx"><b>${esc(e.n)}${badge}</b>` +
       `<small>${mt.genres.map(g => `<span class="gn">${esc(g)}</span>`).join('')}${esc(mt.area)}${mt.city ? '・' + esc(mt.city) : ''}${d < Infinity ? `・約${d < 950 ? Math.round(d / 50) * 50 + 'm' : (d / 1000).toFixed(1) + 'km'}` : e.lat == null ? '・位置なし' : ''}${e.m ? ' — ' + esc(e.m.replace(/#[^\s#。]+\s*/g, '').replace(/^[。\s]+/, '').slice(0, 44)) : ''}</small></div>` +
+      `<a class="gm" href="${esc(stockGmap(e))}" target="_blank" rel="noopener" aria-label="Google マップで開く">G</a>` +
       `<button type="button" class="tgb${dn ? ' done' : ''}" data-tg aria-label="${dn ? '完了(押すと「まだ」に戻す)' : 'まだ(押すと「完了」にする)'}">${dn ? '完了' : 'まだ'}</button></li>`;
   }).join('') || (() => {
     // 0件の時: 国のしぼりを外せば見つかるなら、そう伝える(韓国のお店を日本のままで探した時など)
@@ -2425,6 +2468,13 @@ async function syncMarks() {
 }
 // ストックのお店をこの日に足す: いつもの「探す」に名前と住所を渡し、Google の場所で確かめてから足す(位置がずれないように)
 function pickStock(e) {
+  const day = $('#stockDay').value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day) && data && data.date && day !== data.date) {
+    // 別の日に入れる: その日の画面へ移ってから、いつもの「探す」を開く(時間・カレンダーはそこで選ぶ)
+    store('sessionStorage', STOCK_PICK, JSON.stringify({ q: e.q || e.n, date: day }));
+    location.href = dailyHref(day) + (STOCK_TAB ? '&stock=1' : '');
+    return;
+  }
   const sheet = $('#findSheet');
   $('#stockSheet').hidden = true;
   delete sheet.dataset.assign; delete sheet.dataset.here; sheet.classList.remove('assign');
@@ -2434,6 +2484,15 @@ function pickStock(e) {
 }
 function setupStock() {
   $('#stockBtn').hidden = false;
+  $('#stockDay').value = data.date || todayStr();
+  $('#stockMapBtn').addEventListener('click', () => showStockOnMap(renderStockList.last || []));
+  // 別の日を選んで足した時: その日の画面に来たら「探す」を続ける
+  const pend = (() => { try { return JSON.parse(store('sessionStorage', STOCK_PICK) || 'null'); } catch (e) { return null; } })();
+  if (pend) {
+    try { sessionStorage.removeItem(STOCK_PICK); } catch (e) {}
+    if (pend.date === data.date && pend.q) setTimeout(() => { $('#dQuery').value = pend.q; $('#dailyAdd').requestSubmit(); }, 400);
+  }
+  const picking = !!(pend && pend.date === data.date);
   $('#stockBtn').addEventListener('click', async () => {
     if (!stock.length) {   // 鍵がまだない端末(ホーム画面のアプリは Safari と記憶が別なので、リンクを開くだけでは入らない)→ ここで貼ってもらう
       const v = prompt('ストックの鍵のリンク(または鍵)を貼ってください');
@@ -2445,7 +2504,7 @@ function setupStock() {
       await loadStock();
       if (!stock.length) { try { localStorage.removeItem(STOCK_KEY); } catch (e) {} alert('鍵が合いませんでした。リンクをもう一度コピーして貼ってください'); return; }
     }
-    $('#stockQ').value = ''; renderStockList(); $('#stockSheet').hidden = false;   // しぼり(国・エリアなど)は開き直しても残す。戻す時は「しぼりを戻す」
+    $('#stockQ').value = ''; $('#stockDay').value = data.date || todayStr(); renderStockList(); $('#stockSheet').hidden = false;   // しぼり(国・エリアなど)は開き直しても残す。戻す時は「しぼりを戻す」
   });
   $('#stockQ').addEventListener('input', renderStockList);
   ['#stockC', '#stockA', '#stockT', '#stockG', '#stockF', '#stockS'].forEach(s => $(s).addEventListener('change', ev => {
@@ -2457,17 +2516,19 @@ function setupStock() {
     $('#stockQ').value = ''; ['#stockA', '#stockT', '#stockG', '#stockF', '#stockS'].forEach(s => { $(s).value = ''; });
     delete $('#stockC').dataset.init;   // 国も初めの値(日本・韓国にいれば韓国)に戻す
     renderStockList();
+    if (stockAllOn) { stockAllOn = false; drawStockPins(true); }   // 地図も近くの★だけに戻す
   });
   $('#stockList').addEventListener('click', ev => {
     const li = ev.target.closest('li[data-k]');
-    if (!li) return;
+    if (!li || ev.target.closest('a')) return;   // G(Google マップ)はリンクのまま開く
     if (ev.target.closest('[data-tg]')) toggleStock(stock[+li.dataset.k]); else pickStock(stock[+li.dataset.k]);
   });
   $('#stockSheet').addEventListener('click', ev => { if (ev.target.id === 'stockSheet' || ev.target.closest('button')?.dataset.act === 'close') $('#stockSheet').hidden = true; });
+  return picking;
 }
 // 近くの「まだ行っていない」お店を、うすい印で地図に出す(今いる所から 3km、いなければその日の予定の場所から 1.5km。近い順に12個まで)
 function drawStockPins(force = false) {
-  if (!DAILY || !map || !stock.length) return;
+  if (!DAILY || !map || !stock.length || stockAllOn) return;   // 「地図に出す」で全部出している間は、近くの★に戻さない
   if (!force && stockDrawnAt && me && meters({ lat: stockDrawnAt[0], lng: stockDrawnAt[1] }, { lat: me[0], lng: me[1] }) < 300) return;
   stockDrawnAt = me ? [...me] : stockDrawnAt;
   const near = e => Math.min(stockDist(e) <= STOCK_NEAR_M ? stockDist(e) : Infinity,
@@ -4573,7 +4634,10 @@ async function main() {
   };
   box.addEventListener('scroll', () => { clearTimeout(st); st = setTimeout(pick, 120); }, { passive: true });
 
-  if (DAILY) { setupStock(); loadStock(); }
+  if (DAILY) {
+    const picking = setupStock();
+    loadStock().then(() => { if (STOCK_TAB && !picking && stock.length) $('#stockBtn').click(); });   // アプリの「ストック」タブ: すぐ一覧を出す
+  }
   $('#nowBtn').addEventListener('click', () => {
     if (DAILY && data.date !== todayStr()) { location.href = dailyHref(todayStr()); return; }
     askTT();   // 時刻表のない電車・バスは、押した時だけ Gemini に聞く(1日1回まで)
@@ -4622,7 +4686,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-15-stockfilter';
+const BUILD = '2026-12-15-stocktab';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
