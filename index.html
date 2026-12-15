@@ -503,6 +503,7 @@
   .found li.stk.done b { color: var(--sub); font-weight: 600; }
   .found .tgb { flex: none; min-width: 60px; border: 0; border-radius: 16px; padding: 9px 10px; font-family: inherit; font-size: 12px; font-weight: 700; background: var(--accent); color: #fff; }
   .found .tgb.done { background: var(--line); color: var(--sub); }
+  #stockSheet .stock-head { position: sticky; top: -16px; z-index: 2; background: var(--bg); margin: -16px -16px 0; padding: 16px 16px 8px; border-bottom: 1px solid var(--line); }
   .stock-top { display: flex; gap: 8px; }
   #stockSheet .stock-top #stockQ { flex: 1; min-width: 0; width: auto; margin: 0; }
   #stockSheet .stock-top select { flex: none; width: auto; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; font-size: 16px; padding: 0 6px; }
@@ -839,9 +840,11 @@
 <div id="undoBars" aria-live="polite"></div>
 <div id="stockSheet" class="sheet-wrap" hidden>
   <div class="sheet" role="dialog" aria-label="ストックから足す">
+    <!-- 探す枠・しぼり・件数は上に止めておく(2026-12-16 Taku「下へ送ると探す枠が見えなくなり、上から下まで送らないと探せない」) -->
+    <div class="stock-head">
     <h2>ストックから足す</h2>
     <div class="stock-top">
-      <input id="stockQ" type="search" enterkeyhint="search" placeholder="お店の名前やメモで探す(例: そば・明洞)" aria-label="ストックをしぼる">
+      <input id="stockQ" type="search" enterkeyhint="search" placeholder="場所・店名・メモで探す(例: 松本・そば・明洞)" aria-label="ストックをしぼる">
     </div>
     <div class="stock-filters">
       <select id="stockC" aria-label="国でしぼる"></select>
@@ -856,6 +859,7 @@
     <div class="stock-plan">
       <button type="button" id="stockMapBtn">🗺 しぼった候補を地図に出す</button>
       <label>入れる日<input id="stockDay" type="date"></label>
+    </div>
     </div>
     <ul class="found" id="stockList"></ul>
     <p class="hint">TakuVLOG トラベルリストの写しです(家族のカレンダーにつないだ人だけが読めます)。お店を押すと、場所を確かめてからこの日に足します。右の「まだ」「完了」を押すと入れかわります(まちがえたら、もう一度押すと戻ります。トラベルリストにも数時間のうちに写ります)。</p>
@@ -2384,7 +2388,9 @@ function renderStockList() {
   }).join('') || (() => {
     // 0件の時: 国のしぼりを外せば見つかるなら、そう伝える(韓国のお店を日本のままで探した時など)
     const other = F.c && F.c !== '*' ? stock.filter(e => hit(e) && stockMeta(e).country !== F.c).length : 0;
-    return `<li><small>当てはまるお店がありません。${other ? `ほかの国に${other}件あります(国を「すべて」に)。` : 'ことばやしぼり方を変えてください。'}</small></li>`;
+    // ことばで探した時: エリアなどのしぼりで隠れているなら、その数も伝える(「松本」と入れたのにエリアが別のままだった時など)
+    const hidden = !other && q.length && (F.a || F.t || F.g || F.f) ? stock.filter(e => hit(e) && stockMatch(e, { c: F.c })).length : 0;
+    return `<li><small>当てはまるお店がありません。${other ? `ほかの国に${other}件あります(国を「すべて」に)。` : hidden ? `エリアなどを「すべて」にすると${hidden}件あります。` : 'ことばやしぼり方を変えてください。'}</small></li>`;
   })();
 }
 // ---- まだ ⇄ 完了 を押して変える(2026-11-23 Taku「実はもう行った店・押しまちがえた店を、その場で直せるように」) ----
@@ -4686,7 +4692,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-15-stocktab';
+const BUILD = '2026-12-16-stocksearch';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
