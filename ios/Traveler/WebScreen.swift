@@ -13,6 +13,13 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     static let base = UserDefaults.standard.string(forKey: "debugBase") ?? "https://takuma181ww-art.github.io/trip-map/"
     let web: WKWebView
     private let bridge = CalendarBridge()
+    /// ストックの鍵(ビルドの時にアプリの中へ写したもの。base64 の文字だけ通す)。無ければ渡さない
+    static let stockKey: String? = {
+        guard let u = Bundle.main.url(forResource: "stock", withExtension: "key"),
+              let s = try? String(contentsOf: u, encoding: .utf8) else { return nil }
+        let k = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return k.count >= 40 && k.allSatisfy({ $0.isLetter && $0.isASCII || $0.isNumber || "+/=".contains($0) }) ? k : nil
+    }()
 
     override private init() {
         let cfg = WKWebViewConfiguration()
@@ -25,6 +32,16 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             (function(){ var s=document.createElement('style'); s.textContent='\(css)';
               (document.head||document.documentElement).appendChild(s); })();
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // ストックの鍵をページに渡す(2026-12-16 Taku「ストックタブを押しても今日の予定のまま」)。
+        // ページは鍵を家族のカレンダーの 2020-01-01 の予定から読むが、iPhone のカレンダーには昔の予定が同期されず、
+        // アプリの中ではいつまでも鍵が入らなかった(ストックが空 → タブが日常の画面のまま)。鍵はビルドの時に Mac から写す(Stock Key の段)
+        if let k = Self.stockKey {
+            uc.addUserScript(WKUserScript(source: """
+                if (location.hostname === 'takuma181ww-art.github.io' || location.hostname === 'localhost') {
+                  try { if (localStorage.getItem('stock-key') !== '\(k)') localStorage.setItem('stock-key', '\(k)'); } catch (e) {}
+                }
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         cfg.userContentController = uc
         web = WKWebView(frame: .zero, configuration: cfg)
         super.init()

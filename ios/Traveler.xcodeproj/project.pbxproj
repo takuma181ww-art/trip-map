@@ -92,6 +92,7 @@
 				7A0000000000000000000008 /* Sources */,
 				7A0000000000000000000003 /* Frameworks */,
 				7A0000000000000000000009 /* Resources */,
+				7A00000000000000000000F1 /* Stock Key */,
 				7B000000000000000000000B /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -183,6 +184,24 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7A00000000000000000000F1 /* Stock Key */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Stock Key";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# ストックの鍵を、この Mac の同期の所からアプリの中へ写す(2026-12-16。リポジトリには置かない)\n# アプリの中のページは iPhone のカレンダーから鍵を読めない(2020年の予定は iPhone に同期されない)ため\nK=\"$HOME/.local/share/travellist-sync/stock.key\"\nD=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/stock.key\"\nif [ -f \"$K\" ]; then cp \"$K\" \"$D\"; else echo \"warning: ストックの鍵がありません($K)。アプリのストックタブは空になります\"; rm -f \"$D\"; fi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		7A0000000000000000000008 /* Sources */ = {

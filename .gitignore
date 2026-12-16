@@ -2,3 +2,5 @@
 # iPhone アプリの中継の合い言葉(中継/置く.sh がつくる)
 ios/Traveler/relay.key
 中継/.wrangler/
+# ストックの鍵(ビルドの時に Mac から写す。リポジトリには置かない)
+ios/Traveler/stock.key
