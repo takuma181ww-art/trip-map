@@ -1,0 +1,577 @@
+{
+ "アプリ": "TakuVLOG トラベラー",
+ "決まり": "前にあった機能・ボタン・画面・テロップなどを、直しのついでに消したり無くしたりしない。消す時は Takuさんに聞く。これは今後ずっとの決まり(2026-12-18 Takuさん)",
+ "書き方": "新しい機能を足したらここにも足す。名前・種類・場所(リポジトリの頭からのパス)・あるはず(そのファイルのどれかに必ずある短い文字。文字の一致)。コミット前に 機能の点検.py が毎回見る",
+ "ほかの点検": [
+  "/usr/bin/python3 -I _しくみ/経路ボタンの点検.py"
+ ],
+ "機能": [
+  {
+   "名前": "上のタブ(✈︎ 旅行・🏠 日常・📅 月)",
+   "種類": "タブ",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "data-mode=\"trip\">✈︎ 旅行</a>",
+    "data-mode=\"daily\">🏠 日常</a>",
+    "data-mode=\"month\">📅 月</a>"
+   ]
+  },
+  {
+   "名前": "旅行の切りかえ(左上のプルダウン)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"tripSel\"",
+    "function tripOptions("
+   ]
+  },
+  {
+   "名前": "日の切りかえ(上の日付ボタン)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "<nav id=\"days\"",
+    "function daysHtml("
+   ]
+  },
+  {
+   "名前": "右上の ＋(新しい旅行の下書き・Claude に頼む文をコピー)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"addTrip\"",
+    "Claude に頼む文をコピー",
+    "function openAddSheet("
+   ]
+  },
+  {
+   "名前": "今ここボタン",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"nowBtn\" type=\"button\">今ここ",
+    "function hereIndex(",
+    "function nowIndex("
+   ]
+  },
+  {
+   "名前": "地図(Leaflet)と 📍 現在地へボタン",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "<div id=\"map\"",
+    "function addLocateButton(",
+    "'現在地へ'"
+   ]
+  },
+  {
+   "名前": "予定のカード(横に並ぶカードと点)",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function cardHtml(",
+    "function renderCards(",
+    "<div id=\"cards\""
+   ]
+  },
+  {
+   "名前": "予定カードの 🚗 経路ボタン",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "dirUrl(it, 'driving')",
+    "🚗 経路</a>"
+   ]
+  },
+  {
+   "名前": "予定カードの 🚇 電車ボタン",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "dirUrl(it, 'transit')",
+    "🚇 電車</a>"
+   ]
+  },
+  {
+   "名前": "現在地からの経路リンク(dirUrl)",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function dirUrl(",
+    "maps/dir/?api=1"
+   ]
+  },
+  {
+   "名前": "予定カードの 地図・Googleマップ ボタン",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function googleUrl(",
+    "rel=\"noopener\">地図</a>"
+   ]
+  },
+  {
+   "名前": "韓国の予定の NAVERマップで開く",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "NAVERマップで開く",
+    "function openNaver("
+   ]
+  },
+  {
+   "名前": "ここへ行く(🚶徒歩・🚇電車・🚕タクシーの目安)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function goHtml(",
+    "<div class=\"go-label\">ここへ行く</div>"
+   ]
+  },
+  {
+   "名前": "✓ 行けた・行けなかった/保留ボタン",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function visitHtml(",
+    ">✓ 行けた</button>"
+   ]
+  },
+  {
+   "名前": "GPS で近づいたら自動で行けた",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function autoVisit(",
+    "VISIT_NEAR_M"
+   ]
+  },
+  {
+   "名前": "行けた一覧の帯とシート",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"visitBar\"",
+    "function openVisitSheet("
+   ]
+  },
+  {
+   "名前": "ここから再開(旅行の当日に時刻をずらす)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "shiftBtn(i, 'ここから再開')",
+    "function shiftFrom(",
+    "id=\"shiftBar\""
+   ]
+  },
+  {
+   "名前": "🚏 次の便(時刻表)と 1日の時刻表",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "🚏 次の便",
+    "<summary>1日の時刻表</summary>",
+    "function parseTT("
+   ]
+  },
+  {
+   "名前": "出る時刻(日常の予定)",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function leaveHtml(",
+    "出る時刻:現在地が分かると出ます"
+   ]
+  },
+  {
+   "名前": "前の予定から(🚇/🚗 前の予定から)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "🚇 前の予定から</a>",
+    "🚗 前の予定から</a>",
+    "function legHtml("
+   ]
+  },
+  {
+   "名前": "行き先はこれですか?(場所のない予定に候補)",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function askPlaceHtml(",
+    "data-asknone=",
+    "ほかを探す</a>"
+   ]
+  },
+  {
+   "名前": "日常の行きたい場所を探して足す欄",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"dQuery\"",
+    "function setupDailyAdd(",
+    "id=\"findSheet\""
+   ]
+  },
+  {
+   "名前": "今いるお店を記録する",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "'今いるお店を記録する'"
+   ]
+  },
+  {
+   "名前": "Google カレンダーとつなぐ帯",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "📅 Google カレンダーとつなぐ",
+    "function gcalConnect(",
+    "id=\"gcalBar\""
+   ]
+  },
+  {
+   "名前": "行けた・保留をカレンダーに書く",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "【トラベラー】行けた"
+   ]
+  },
+  {
+   "名前": "カードの カレンダー・消す ボタン",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "style=\"text-decoration:none\">カレンダー</a>",
+    "data-del=\"${i}\">消す</button>"
+   ]
+  },
+  {
+   "名前": "1日の予定(大きな画面)",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function openPlanner(",
+    "<div id=\"planner\"",
+    "大きな画面で1日の予定を組む"
+   ]
+  },
+  {
+   "名前": "大きな画面のドラッグで並べかえ",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function setupPlDrag(",
+    "function moveItem("
+   ]
+  },
+  {
+   "名前": "大きな画面の地図を長押し(ここを足す)",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "data-drop=\"add\">＋ ここを足す</button>"
+   ]
+  },
+  {
+   "名前": "スワイプで削除と5秒の元に戻す",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function setupPlSwipe(",
+    "function hideAndDelete(",
+    "<button type=\"button\">元に戻す</button>"
+   ]
+  },
+  {
+   "名前": "アプリを離れたら削除を取りやめる(travHidden)",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "window.travHidden ="
+   ]
+  },
+  {
+   "名前": "＋ 予定を入れる(話す・打つ)シート",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"pAdd\"",
+    "🎤 話して入れる",
+    "function setupQuickAdd("
+   ]
+  },
+  {
+   "名前": "予定を直す窓(長押し・色)",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"evEdit\"",
+    "function evEditOpen("
+   ]
+  },
+  {
+   "名前": "月の画面(月/一覧・字の大きさ・旅行/日常)",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function monthRender(",
+    "id=\"mkTrip\" type=\"button\">✈︎ 旅行",
+    "id=\"mvList\" type=\"button\">一覧"
+   ]
+  },
+  {
+   "名前": "予定の種類と色(event-kinds)",
+   "種類": "設定",
+   "場所": [
+    "index.html",
+    "data/event-kinds.json"
+   ],
+   "あるはず": [
+    "function evKind(",
+    "event-kinds.json",
+    "グリーンエキスポ"
+   ]
+  },
+  {
+   "名前": "ストック(トラベルリストから足す)",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"stockBtn\"",
+    "function setupStock(",
+    "id=\"stockSheet\""
+   ]
+  },
+  {
+   "名前": "ストックをしぼって地図に出す",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "🗺 しぼった候補を地図に出す",
+    "function drawStockPins("
+   ]
+  },
+  {
+   "名前": "便利メニュー(⋯)と交通費の見積もり",
+   "種類": "画面",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "id=\"toolBtn\"",
+    "data-tool=\"fare\"",
+    "function fareSegments("
+   ]
+  },
+  {
+   "名前": "カレンダーなどから取り込む(#add=)",
+   "種類": "動き",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function importFromHash("
+   ]
+  },
+  {
+   "名前": "iOS 下のタブ(旅行・日常・月・ストック・設定)",
+   "種類": "タブ",
+   "場所": [
+    "ios/Traveler/RootView.swift"
+   ],
+   "あるはず": [
+    "tab(.trip, \"旅行\"",
+    "tab(.stock, \"ストック\"",
+    "button(\"設定\", \"gearshape\")"
+   ]
+  },
+  {
+   "名前": "iOS 画面の種類(起動時の画面)",
+   "種類": "設定",
+   "場所": [
+    "ios/Traveler/Prefs.swift"
+   ],
+   "あるはず": [
+    "case trip, daily, month, stock",
+    "\"⭐ ストック\""
+   ]
+  },
+  {
+   "名前": "iOS 公開ページを中に出す WebScreen",
+   "種類": "画面",
+   "場所": [
+    "ios/Traveler/WebScreen.swift"
+   ],
+   "あるはず": [
+    "struct WebScreen: UIViewRepresentable",
+    "final class WebHost",
+    "window.travHidden && window.travHidden()"
+   ]
+  },
+  {
+   "名前": "iOS カレンダー(EventKit)とページのつなぎ",
+   "種類": "動き",
+   "場所": [
+    "ios/Traveler/CalendarBridge.swift"
+   ],
+   "あるはず": [
+    "final class CalendarBridge",
+    "private func remove(id: String)"
+   ]
+  },
+  {
+   "名前": "iOS 予定を入れる画面",
+   "種類": "画面",
+   "場所": [
+    "ios/Traveler/AddEventView.swift"
+   ],
+   "あるはず": [
+    "struct AddEventView: View"
+   ]
+  },
+  {
+   "名前": "iOS Siri で予定を入れる・天気の帯",
+   "種類": "動き",
+   "場所": [
+    "ios/Traveler/AddEventIntent.swift"
+   ],
+   "あるはず": [
+    "struct AddEventIntent: AppIntent",
+    "に予定を入れて",
+    "で天気の帯を出して"
+   ]
+  },
+  {
+   "名前": "iOS 声の読み取り(日にち・時刻)",
+   "種類": "動き",
+   "場所": [
+    "ios/Traveler/EventParser.swift"
+   ],
+   "あるはず": [
+    "enum EventParser"
+   ]
+  },
+  {
+   "名前": "iOS 知らせ(朝のまとめ・前の晩の明日の予定)",
+   "種類": "動き",
+   "場所": [
+    "ios/Traveler/Notifier.swift"
+   ],
+   "あるはず": [
+    "enum Notifier",
+    "title: \"明日の予定\""
+   ]
+  },
+  {
+   "名前": "iOS 設定画面",
+   "種類": "画面",
+   "場所": [
+    "ios/Traveler/SettingsView.swift"
+   ],
+   "あるはず": [
+    "struct SettingsView: View",
+    "Section(\"起動した時に開く画面\")",
+    "Toggle(\"朝に今日の予定のまとめ\""
+   ]
+  },
+  {
+   "名前": "iOS 天気の帯(ライブアクティビティ)の設定",
+   "種類": "設定",
+   "場所": [
+    "ios/Traveler/WeatherSettings.swift"
+   ],
+   "あるはず": [
+    "帯(ライブアクティビティ)を毎朝自動で出す"
+   ]
+  },
+  {
+   "名前": "iOS ウィジェット(天気・雨・次の予定・その次)",
+   "種類": "画面",
+   "場所": [
+    "ios/TravelerWidgets/TravelerWidgets.swift"
+   ],
+   "あるはず": [
+    "configurationDisplayName(\"次の予定\")",
+    "configurationDisplayName(\"天気(雨)\")",
+    "struct BandActivity: Widget"
+   ]
+  }
+ ],
+ "消してよいと言われた": []
+}

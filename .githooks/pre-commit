@@ -1,0 +1,11 @@
+#!/bin/sh
+# トラベラーのコミット前の点検(2026-12-18 Takuさん「機能が勝手に消えるミスを今後ずっと起こさない」)
+# 前にあった機能(機能の一覧.json)と経路ボタンが残っているかを見る。だめならコミットを止める
+# このリポジトリは core.hooksPath = .githooks(.git/hooks/pre-commit は動かない。12/18 朝に入れた経路ボタンの点検はそこに置かれていて動いていなかった)
+top=$(git rev-parse --show-toplevel) || exit 1
+if [ -f "$top/機能の一覧.json" ] || git cat-file -e HEAD:機能の一覧.json 2>/dev/null; then
+  /usr/bin/python3 -I "$top/_しくみ/機能の点検.py" || exit 1
+else
+  /usr/bin/python3 -I "$top/_しくみ/経路ボタンの点検.py" || exit 1
+fi
+exit 0
