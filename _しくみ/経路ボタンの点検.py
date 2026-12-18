@@ -71,7 +71,7 @@ for css in re.findall(r"\.place-line\.far[^{]*\{[^}]*\}|\.card\.far[^{]*\{[^}]*\
         ng.append("遠すぎる警告の見た目がボタンを隠す・押せなくしている")
 
 if ng:
-    print("経路ボタンの点検: だめ")
+    print("経路ボタンの点検: だめ(見たのは index.html。ボタンが消えたなら戻す・わざと形を変えたならこの点検の正規表現も直す)")
     for x in ng:
         print("  - " + x)
     sys.exit(1)
