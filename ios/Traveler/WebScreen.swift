@@ -115,7 +115,15 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     /// アプリを離れる時にページへ伝える(2026-12-05)。WKWebView の中では visibilitychange が届かず、
     /// 「元に戻す」を待っている予定が、離れている間に消えてしまうため。ページは待っている分を取りやめる(消さない)
     func pageHidden() { web.evaluateJavaScript("window.travHidden && window.travHidden()") }
-    func pageShown() { web.evaluateJavaScript("window.travShown && window.travShown()") }
+    func pageShown() {
+        web.evaluateJavaScript("window.travShown && window.travShown()")
+        buildCheck()
+    }
+    /// 公開ページに新しい版が出ていたら読み直させる(2026-12-18)。アプリを開きっぱなしだと、push した直し
+    /// (経路ボタン)がいつまでも出なかったため。新しいページは travBuildCheck、古いページは checkNewBuild を使う
+    func buildCheck() {
+        web.evaluateJavaScript("window.travBuildCheck ? (window.travBuildCheck(), 1) : (typeof checkNewBuild === 'function' ? (sessionStorage.setItem('build-reload', ''), checkNewBuild(), 2) : 0)")
+    }
 
     /// iPhone のカレンダーが変わった時(2026-12-05)。ページに任せ、行き先さがしの途中などは閉じるまで読み直さない。
     /// 古いページ(travCalChanged がない)は、前の通りすぐ読み直す
@@ -134,6 +142,7 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             Task { @MainActor in
                 CalendarStore.shared.syncFromGoogle()
                 self?.recheck()
+                self?.buildCheck()
             }
         }
     }

@@ -29,6 +29,20 @@ else:
     if re.search(r"if \(!?DAILY", blk.group(1)) or "isPlace(" in blk.group(1):
         ng.append("経路ボタンが日常の画面・座標ありの時だけに絞られている")
 
+# 直しが iPhone のアプリに届くか(2026-12-18 Takuさん「iPhone の画面が全然変わってない」)。
+# アプリは開きっぱなしのページを使い回すので、戻った時と3分おきに新しい版を確かめる形が崩れたら止める
+if not re.search(r"window\.travShown = [^\n]*buildCheckOnReturn\(\)", html):
+    ng.append("アプリに戻った時(travShown)に新しい版を確かめていない")
+if "window.travBuildCheck = buildCheckOnReturn" not in html:
+    ng.append("アプリから呼ぶ travBuildCheck がない")
+swift = Path(__file__).resolve().parent.parent / "ios/Traveler/WebScreen.swift"
+if swift.exists():
+    s = swift.read_text(encoding="utf-8")
+    if not re.search(r"func pageShown\(\) \{[\s\S]{0,200}buildCheck\(\)", s):
+        ng.append("アプリ(WebScreen.swift)が戻った時に版の確かめを呼んでいない")
+    if "checkNewBuild" not in s:
+        ng.append("アプリが古いページ(checkNewBuild だけ)の版の確かめに対応していない")
+
 if ng:
     print("経路ボタンの点検: だめ")
     for x in ng:

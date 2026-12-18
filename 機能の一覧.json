@@ -571,6 +571,18 @@
     "configurationDisplayName(\"天気(雨)\")",
     "struct BandActivity: Widget"
    ]
+  },
+  {
+   "名前": "アプリに戻った時・3分おきに新しい版を読む(公開した直しが iPhone に届く)",
+   "種類": "しくみ",
+   "場所": [
+    "index.html",
+    "ios/Traveler/WebScreen.swift"
+   ],
+   "あるはず": [
+    "window.travBuildCheck = buildCheckOnReturn",
+    "func buildCheck()"
+   ]
   }
  ],
  "消してよいと言われた": []
