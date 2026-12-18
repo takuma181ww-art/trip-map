@@ -396,6 +396,14 @@
   .ask-list a.cand b { display: inline; font-size: 14px; }
   .ask-list a.cand.top { border-color: var(--accent); }
   .ask-list a.cand small { display: block; }
+  /* 候補の行: 左にスワイプで「削除」・長押しで消す(2026-12-18)。赤いボタンは行の後ろに隠れていて、行がずれると見える */
+  .cand-sw { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .cand-sw > :last-child { position: relative; z-index: 1; touch-action: pan-y; transition: transform .2s ease; }
+  .cand-sw.moving > :last-child { transition: none; }
+  .cand-del { position: absolute; top: 0; right: 0; bottom: 0; width: 84px; z-index: 0; border: 0; border-radius: 10px; background: #e03131; color: #fff;
+    font-family: inherit; font-size: 16px; font-weight: 800; visibility: hidden; }
+  .cand-sw.open .cand-del, .cand-sw.moving .cand-del { visibility: visible; }
+  .cand-tip { color: var(--sub); font-size: 11px; }
   /* 検索シートを「行き先を決める」形で開いた時は、時間・メモ・カレンダー・場所なしで足すを隠す */
   #findSheet.assign label[for="dTime"], #findSheet.assign #dTime, #findSheet.assign label[for="dMemo"], #findSheet.assign #dMemo,
   #findSheet.assign #calPickBox, #findSheet.assign li[data-k="-1"] { display: none; }
@@ -2907,7 +2915,7 @@ async function gcalDay(date) {
     if (e.location) {
       it.googleQuery = e.location;
       if (pp.lat && pp.lng) { it.lat = +pp.lat; it.lng = +pp.lng; it.exact = pp.exact === '1'; it.pinFixed = true; }
-      else { const g = await geocode(e.location); if (g) { it.lat = g[0]; it.lng = g[1]; if (g[2]) it.note = '地図の印はおおよその位置(Google マップは住所で開きます)'; } }
+      else { const g = await geocode(e.location); if (g) { it.lat = g[0]; it.lng = g[1]; if (g[2]) { it.note = '地図の印はおおよその位置(Google マップは住所で開きます)'; it.approxPin = true; } } }
     }
     out.push(it);
   }
@@ -2923,7 +2931,15 @@ function loadPlaceFix() { try { return JSON.parse(localStorage.getItem(PLACEFIX_
 // → 印が付かない予定は、場所の文字があってもなくても必ず候補を出す。
 //   場所の文字から付けた印(まだ確かめていない)で、前に行った関連の所が別の場所なら「前に行った所」も出す
 const needsPlace = it => it.gcal && it.lat == null && !it.noPlace;
-const checksPlace = it => it.gcal && it.lat != null && !!it.googleQuery && !it.pinFixed && !it.noPlace;
+// 2026-12-18 Takuさん「もともと合っているものに候補は出さない」: 場所の文字に番地までの住所があり(市区町村のあとに数字)、
+// 地図でもおおよそでなく見つかった予定は、合っているとみて「前に行った所」を聞かない(松本の「長野県松本市深志1-3」にラゾーナ川崎が出ていた)。
+// 聞くのは、場所が店名・地名だけ(「松本市美術館」など)か、住所からのおおよその印の時だけ
+const placeSure = it => {
+  if (!it || it.approxPin || !it.googleQuery) return false;
+  const s = splitPlace(it.googleQuery), a = String(s.addr || s.text || '').normalize('NFKC');
+  return /(?:都|道|府|県|市|区|町|村|郡)[^\s,、]*?\d/.test(a);
+};
+const checksPlace = it => it.gcal && it.lat != null && !!it.googleQuery && !it.pinFixed && !it.noPlace && !placeSure(it);
 // 2026-12-05 Takuさん「鷺沼の近くなのに 638分」: 「歯医者🦷」に富山の場所が入っていた。ふだんいる所から 80km より遠い場所は
 // 取り違えとみて、カードに「遠すぎる」と出し、候補を出し直す(書けるカレンダーの予定だけ。旅行の画面では見ない)
 function farKm(it) {
@@ -3011,7 +3027,11 @@ async function histPlaces(name, ctx = {}) {
     const p = o.p, ll = p.lat != null ? [p.lat, p.lng] : await geocode(p.l, 'hist');
     if (!ll) continue;
     const r = { lat: ll[0], lng: ll[1] };
-    if (c0 && meters({ lat: c0[0], lng: c0[1] }, r) / 1000 > PLACE_FAR_KM) continue;
+    // 2026-12-18 Takuさん「松本の予定に川崎の駐車場」: その日の予定の場所(と予定そのものの印)がわかる時は、
+    // どれからも CAND_NEAR_KM より遠い所は候補にしない(家の近くでも、旅行先の日には出さない)。
+    // わからない時は今まで通り、ふだんいる所から 80km まで(旅行先の日は、ふだんいる所から遠くても、その日の近くなら出す)
+    if (ctx.anchors?.length) { if (!ctx.anchors.some(q => meters({ lat: q[0], lng: q[1] }, r) / 1000 <= CAND_NEAR_KM)) continue; }
+    else if (c0 && meters({ lat: c0[0], lng: c0[1] }, r) / 1000 > PLACE_FAR_KM) continue;
     const same = out.find(x => meters(x, r) < 80);
     if (same) { same.score += o.v; same.times += o.n; same.went = same.went || o.w; continue; }
     let v = o.v;
@@ -3023,7 +3043,31 @@ async function histPlaces(name, ctx = {}) {
 }
 async function prevPlaces(it) {
   const i = items.indexOf(it), near = [neighbor(i, -1), neighbor(i, 1)].filter(Boolean).map(x => [x.lat, x.lng]);
-  return histPlaces(it.name, { date: data.date, time: it.time, id: it.eventId, near });
+  return histPlaces(it.name, { date: data.date, time: it.time, id: it.eventId, near, anchors: dayAnchors(it) });
+}
+// その日の「ここらへん」: ほかの予定の場所(遠すぎる取り違えは除く)と、予定そのものの印(遠すぎなければ)
+const CAND_NEAR_KM = 30;
+function dayAnchors(it) {
+  const pts = (Array.isArray(items) ? items : []).filter(o => o && o !== it && o.lat != null && o.type !== 'move' && !farKm(o));
+  if (it && it.lat != null && !farKm(it)) pts.push(it);
+  return pts.map(o => [+o.lat, +o.lng]);
+}
+// ---- 候補を消す(2026-12-18 Takuさん「ラゾーナ川崎って邪魔なんで消したい」) ----
+// 候補の行を左にスワイプで「削除」・長押しで「この候補を消す」。消した候補は、その予定ではもう出さない(この端末に覚える)
+const CAND_HIDE_KEY = 'cand-hidden', CAND_HIDE_DAYS = 400;
+const candHideKey = it => it.eventId || `${data.date}|${it.name}`;
+function loadCandHide() { try { return JSON.parse(localStorage.getItem(CAND_HIDE_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function saveCandHide(all) {
+  const old = Date.now() - CAND_HIDE_DAYS * 864e5;
+  for (const k of Object.keys(all)) { all[k] = (all[k] || []).filter(h => (h.at || 0) > old); if (!all[k].length) delete all[k]; }
+  try { localStorage.setItem(CAND_HIDE_KEY, JSON.stringify(all)); } catch (e) {}
+}
+const candHidden = (it, r) => (loadCandHide()[candHideKey(it)] || []).some(h => meters(h, r) < 80);
+function hideCand(it, r, on) {
+  const all = loadCandHide(), k = candHideKey(it);
+  all[k] = (all[k] || []).filter(h => meters(h, r) >= 80);
+  if (on) all[k].push({ lat: +r.lat, lng: +r.lng, n: r.name || '', at: Date.now() });
+  saveCandHide(all);
 }
 // 名前で探した結果の前に、履歴から当てたものを入れる(同じ所は1つに)
 async function withHist(q, list, ctx = {}) {
@@ -3033,6 +3077,9 @@ async function withHist(q, list, ctx = {}) {
 }
 // 印のない予定の候補: 前に行った所 → 予定に書いてある場所 → 予定の名前で近く → (なければ)少し遠くまで。近い重なりは1つに
 async function placeCands(it) {
+  return (await placeCands0(it)).filter(r => !candHidden(it, r));   // 消した候補は出さない(12/18)
+}
+async function placeCands0(it) {
   const out = [], add = list => { for (const r of list || []) if (r && r.lat != null && !out.some(o => meters(o, r) < 80)) out.push(r); };
   const far = farKm(it) > 0;   // 今の場所が遠すぎる(取り違え): 書いてある場所の文字では探さず、名前で近くを探す
   try { add(await prevPlaces(it)); } catch (e) {}
@@ -3074,25 +3121,35 @@ async function fillAskPlaces() {
     try { found = await placeCands(it); } catch (e) {}
     box._found = found;
     if (!found.length && checksPlace(it) && !farKm(it)) { box.remove(); continue; }   // 印があって、別の前に行った所もない
-    list.innerHTML = found.length
-      ? found.map((r, k) => `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${candBadge(r, k, found)}<b>${esc(r.name)}</b><small>${esc(candSub(r))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`).join('')
-      : '<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small>';
+    drawAskList(box);
     await new Promise(r => setTimeout(r, 1100));
   }
 }
+// カードの候補の一覧(1行ずつ、左にスワイプで「削除」が出る包みに入れる。12/18)
+function drawAskList(box) {
+  const i = +box.dataset.ask, it = items[i], found = box._found || [], list = box.querySelector('.ask-list');
+  // 候補を消して、印のある予定に何も残らなければ箱ごと隠す(「元に戻す」で出し直す)
+  box.hidden = !found.length && checksPlace(it) && !farKm(it);
+  list.innerHTML = found.length
+    ? found.map((r, k) => candSw(`${i}:${k}`, `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${candBadge(r, k, found)}<b>${esc(r.name)}</b><small>${esc(candSub(r))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`)).join('')
+      + '<small class="cand-tip">いらない候補は、左にスワイプか長押しで消せます</small>'
+    : '<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small>';
+}
+const candSw = (ik, inner) => `<div class="cand-sw" data-candsw="${ik}"><button type="button" class="cand-del" data-canddel="${ik}" tabindex="-1">削除</button>${inner}</div>`;
 // 場所を入れる前の確かめ(2026-12-05 Takuさん「候補をタップした瞬間に予定へ入ってしまう」)。
 // 店名・住所を見せ、「入れる」を押した時だけ true。「やめる」・外を押すと false(候補の一覧はそのまま残る)。
 // 予定の場所を決める所は全部 setEventPlace を通るので、ここで聞けば取りこぼしがない。新しく足す所(addDaily・addFromPlanner・今いるお店)も同じ窓を使う
-function askPlaceOk(place, head, yes = '入れる') {
+function askPlaceOk(place, head, yes = '入れる', q = '') {
   return new Promise(done => {
     const sub = place.addr || (place.kind ? candSub(place) : '') || (place.lat != null ? `${(+place.lat).toFixed(5)}, ${(+place.lng).toFixed(5)}` : '');
     const d = document.createElement('div');
     d.className = 'place-ok';
-    d.innerHTML = `<div class="place-ok-box" role="dialog" aria-modal="true" aria-label="この場所でいいですか?">
-      <p class="po-q">この場所でいいですか?</p>${head ? `<p class="po-h">${esc(head)}</p>` : ''}
+    const qq = q || 'この場所でいいですか?';
+    d.innerHTML = `<div class="place-ok-box" role="dialog" aria-modal="true" aria-label="${esc(qq)}">
+      <p class="po-q">${esc(qq)}</p>${head ? `<p class="po-h">${esc(head)}</p>` : ''}
       <b class="po-name">${esc(place.name || '(名前なし)')}</b>${sub ? `<span class="po-addr">${esc(sub)}</span>` : ''}
       <div class="po-btns"><button type="button" data-po="no">やめる</button><button type="button" data-po="yes" class="yes">${esc(yes)}</button></div></div>`;
-    const end = v => { d.remove(); if (v) forgetPast(); done(v); };   // 入れたら履歴の控えを読み直す(次の候補にすぐ出す)
+    const end = v => { d.remove(); if (v && !q) forgetPast(); done(v); };   // 入れたら履歴の控えを読み直す(次の候補にすぐ出す)
     d.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-po]'); if (b) end(b.dataset.po === 'yes'); else if (e.target === d) end(false); });
     document.body.appendChild(d);
     d.querySelector('[data-po="yes"]').focus();
@@ -3341,7 +3398,8 @@ function plRowHtml(it, i) {
   if (asksPlace(it)) {
     const f = plCands[i], chk = checksPlace(it) && !farKm(it);
     if (!(chk && f && !f.length)) ask = `<div class="pl-cands">${f === undefined ? `<small>${chk ? '前に行った所を探しています…' : '行き先の候補を探しています…'}</small>`
-      : f.length ? (chk ? '<small>前に行った所も候補です(押すと行き先が変わります)</small>' : '') + f.map((r, k) => `<button type="button" class="pl-cand${k ? '' : ' top'}" data-plcand="${i}:${k}"><span class="pin-l">${LETTERS[k]}</span><span><b>${candBadge(r, k, f)}${esc(r.name)}</b><small>${esc(candSub(r))}${distTxt(r)}</small></span><span class="pl-pick">これ</span></button>`).join('')
+      : f.length ? (chk ? '<small>前に行った所も候補です(押すと行き先が変わります)</small>' : '') + f.map((r, k) => candSw(`p${i}:${k}`, `<button type="button" class="pl-cand${k ? '' : ' top'}" data-plcand="${i}:${k}"><span class="pin-l">${LETTERS[k]}</span><span><b>${candBadge(r, k, f)}${esc(r.name)}</b><small>${esc(candSub(r))}${distTxt(r)}</small></span><span class="pl-pick">これ</span></button>`)).join('')
+        + '<small class="cand-tip">いらない候補は、左にスワイプか長押しで消せます</small>'
       : '<small>見つかりませんでした。「名前を変えて探す」で探せます</small>'}
       <div class="pl-acts"><button type="button" data-plmore="${i}">名前を変えて探す</button>${chk ? '' : `<button type="button" data-plnone="${i}">場所はない</button>`}</div></div>`;
   }
@@ -3605,7 +3663,7 @@ function setupPlSwipe() {
   let s = null, justSwiped = 0;
   box.addEventListener('pointerdown', e => {
     const w = e.target.closest('.pl-sw');
-    if (!w || e.target.closest('[data-drag],.pl-del') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!w || e.target.closest('[data-drag],.pl-del,.cand-sw') || (e.pointerType === 'mouse' && e.button !== 0)) return;
     closeSwipes(w);
     s = { w, row: w.querySelector('.pl-row'), x0: e.clientX, y0: e.clientY, base: w.classList.contains('open') ? -DEL_OPEN : 0, on: false, id: e.pointerId };
   });
@@ -4029,7 +4087,7 @@ document.addEventListener('pointerdown', e => {
   lpEat = false; lpStop();
   if (e.button > 0) return;
   const el = e.target.closest(LP_SEL);
-  if (!el || e.target.closest('[data-drag], input, textarea, select, .pl-del') || !$('#evEdit').hidden) return;
+  if (!el || e.target.closest('[data-drag], input, textarea, select, .pl-del, .cand-sw') || !$('#evEdit').hidden) return;   // 候補の行の長押しは「候補を消す」(12/18)
   const t = evTargetOf(el); if (!t) return;
   lpX = e.clientX; lpY = e.clientY; lpEl = el; el.classList.add('lp-on');
   lpT = setTimeout(() => { lpStop(); lpEat = true; evEditOpen(t); }, 500);
@@ -4039,6 +4097,89 @@ document.addEventListener('pointermove', e => { if (lpT && Math.hypot(e.clientX 
 document.addEventListener('scroll', lpStop, true);
 document.addEventListener('click', e => { if (lpEat) { lpEat = false; e.preventDefault(); e.stopPropagation(); } }, true);
 document.addEventListener('contextmenu', e => { if (e.target.closest(LP_SEL)) e.preventDefault(); });
+// ---- 候補の行: 左にスワイプで「削除」・長押しで「この候補を消す」(2026-12-18 Takuさん) ----
+// カード(data-cand)と大きな画面(data-plcand)の両方。消すと「元に戻す」を6秒出す
+const CAND_OPEN = 84, CAND_UNDO = 6000;
+let cs = null, csEat = 0, csLpId = null;
+function closeCandSw(except) {
+  document.querySelectorAll('.cand-sw.open').forEach(w => { if (w !== except) { w.classList.remove('open'); w.lastElementChild.style.transform = ''; } });
+}
+function candOf(ik) {   // "i:k"(カード)か "pi:k"(大きな画面)→ 予定と候補
+  const pl = ik[0] === 'p', [i, k] = ik.replace(/^p/, '').split(':').map(Number), it = items[i];
+  const list = pl ? plCands[i] : document.querySelector(`[data-ask="${i}"]`)?._found;
+  return it && list && list[k] ? { pl, i, k, it, list, r: list[k] } : null;
+}
+function redrawCands(c) {
+  if (c.pl) { renderPlanner(false); return; }
+  const box = document.querySelector(`[data-ask="${c.i}"]`);
+  if (box) drawAskList(box);
+}
+async function dropCand(ik, ask) {
+  const c = candOf(ik);
+  if (!c) return;
+  if (ask && !(await askPlaceOk(c.r, `「${c.it.name}」の候補から外します(この予定ではもう出しません)`, '消す', 'この候補を消しますか?'))) { closeCandSw(); return; }
+  hideCand(c.it, c.r, true);
+  const at = c.list.indexOf(c.r);
+  if (at >= 0) c.list.splice(at, 1);
+  redrawCands(c);
+  const bar = document.createElement('div');
+  bar.className = 'undo-bar';
+  bar.innerHTML = `<span>候補「${esc(c.r.name)}」を消しました</span><button type="button">元に戻す</button>`;
+  const t = setTimeout(() => bar.remove(), CAND_UNDO);
+  bar.querySelector('button').addEventListener('click', () => {
+    clearTimeout(t); bar.remove();
+    hideCand(c.it, c.r, false);
+    if (!c.list.includes(c.r)) c.list.splice(Math.min(at < 0 ? 0 : at, c.list.length), 0, c.r);
+    redrawCands(c);
+    toast(`候補「${c.r.name}」を戻しました`);
+  });
+  $('#undoBars').appendChild(bar);
+}
+document.addEventListener('pointerdown', e => {
+  const w = e.target.closest('.cand-sw');
+  if (!w || (e.pointerType === 'mouse' && e.button !== 0)) { if (!e.target.closest('.cand-sw')) closeCandSw(); return; }
+  if (e.target.closest('.cand-del')) return;
+  closeCandSw(w);
+  const row = w.lastElementChild;
+  cs = { w, row, x0: e.clientX, y0: e.clientY, base: w.classList.contains('open') ? -CAND_OPEN : 0, on: false, id: e.pointerId, x: 0 };
+  // 長押し: 指を離した直後の「押した」は、出した確かめの窓を閉じないように食べる(離した時に csEat を付ける)
+  cs.lp = setTimeout(() => { if (!cs || cs.on) return; const ik = cs.w.dataset.candsw; csLpId = cs.id; cs = null; dropCand(ik, true); }, 550);
+}, true);
+document.addEventListener('pointermove', e => {
+  if (!cs || e.pointerId !== cs.id) return;
+  const dx = e.clientX - cs.x0, dy = e.clientY - cs.y0;
+  if (!cs.on) {
+    if (Math.hypot(dx, dy) > 10) clearTimeout(cs.lp);
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { cs = null; return; }   // たての動き(スクロール)はさわらない
+    if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    cs.on = true; cs.w.classList.add('moving');
+    try { cs.row.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  cs.x = Math.max(-CAND_OPEN * 1.6, Math.min(0, cs.base + dx));
+  cs.row.style.transform = `translateX(${cs.x}px)`;
+}, true);
+const csEnd = e => {
+  if (csLpId != null && e.pointerId === csLpId) { csLpId = null; csEat = Date.now(); return; }
+  if (!cs || e.pointerId !== cs.id) return;
+  clearTimeout(cs.lp);
+  const { w, row, on, x } = cs;
+  cs = null;
+  if (!on) return;
+  w.classList.remove('moving');
+  csEat = Date.now();
+  const open = x < -CAND_OPEN / 2;
+  w.classList.toggle('open', open);
+  row.style.transform = open ? `translateX(${-CAND_OPEN}px)` : '';
+};
+document.addEventListener('pointerup', csEnd, true);
+document.addEventListener('pointercancel', csEnd, true);
+document.addEventListener('click', e => {
+  const del = e.target.closest('[data-canddel]');
+  if (del) { e.preventDefault(); e.stopPropagation(); dropCand(del.dataset.canddel, false); return; }
+  if (Date.now() - csEat < 400) { csEat = 0; e.preventDefault(); e.stopPropagation(); return; }   // スワイプ・長押しのあとの「押した」は選ぶ・窓を閉じるにしない
+  const w = e.target.closest('.cand-sw.open');
+  if (w) { e.preventDefault(); e.stopPropagation(); closeCandSw(); }   // 開いた行を押したら閉じるだけ
+}, true);
 $('#eeAll').addEventListener('click', () => { eeAll(!eeAllOn); if (!eeAllOn && !$('#eeTm').value) { $('#eeTm').value = '10:00'; $('#eeTe').value = '11:00'; } });
 $('#eeCols').addEventListener('click', e => { const b = e.target.closest('.ee-c'); if (!b) return; eeCol = b.dataset.c; $('#eeCols').querySelectorAll('.ee-c').forEach(x => x.setAttribute('aria-pressed', x === b)); });
 $('#eeNote').addEventListener('click', e => { if (e.target.id === 'eeLink') appGLogin(); });
@@ -4707,7 +4848,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-18-route3';
+const BUILD = '2026-12-18-candel';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

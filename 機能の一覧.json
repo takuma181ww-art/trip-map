@@ -606,6 +606,31 @@
     "func writeDiag()",
     "shindan.json"
    ]
+  },
+  {
+   "名前": "候補を消す(左にスワイプで「削除」・長押しで「この候補を消しますか?」・元に戻す。消した候補はその予定で出さない)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "class=\"cand-del\" data-canddel=",
+    "'この候補を消しますか?'",
+    "function hideCand(",
+    "filter(r => !candHidden(it, r))"
+   ]
+  },
+  {
+   "名前": "合っている予定・遠すぎる所には「前に行った所」の候補を出さない(番地までの住所なら出さない・その日の場所から30km超えは出さない)",
+   "種類": "しくみ",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "const placeSure = it =>",
+    "&& !placeSure(it)",
+    "const CAND_NEAR_KM = 30"
+   ]
   }
  ],
  "消してよいと言われた": []
