@@ -55,6 +55,20 @@ if not re.search(r"btns && asksPlace\(it\) \? `<div class=\"btns\">[\s\S]{0,200}
     ng.append("警告・行き先の箱が出るカードで、経路ボタンが箱の上に出ない")
 if "btns && !asksPlace(it) ? `<div class=\"btns\">" not in html:
     ng.append("ふつうのカードの下の経路ボタンがない")
+# 3) 設計の決まり(12/18 Takuさん): 距離の警告は知らせるだけ。ボタンを出す・出さないの条件に遠さ(farKm)を使わない
+card = re.search(r"\nfunction cardHtml\(it, i\) \{([\s\S]*?)\n\}\n", html)
+if not card:
+    ng.append("cardHtml が見つからない")
+else:
+    c = card.group(1)
+    if "farKm" in c or re.search(r"\bfar\b", c):
+        ng.append("カードのボタンの条件に遠さ(farKm)が入っている(距離の警告は知らせるだけ)")
+    # ボタンの列を出す所は2つだけ(箱の上・ふつうの下)で、どちらも btns があれば出る
+    if len(re.findall(r"\$\{btns && !?asksPlace\(it\) \? `<div class=\"btns\">\$\{btns\}</div>` : ''", c)) != 2:
+        ng.append("カードのボタンの列が、場所があっても出ない条件になっている")
+for css in re.findall(r"\.place-line\.far[^{]*\{[^}]*\}|\.card\.far[^{]*\{[^}]*\}", html):
+    if ".btns" in css or "pointer-events" in css:
+        ng.append("遠すぎる警告の見た目がボタンを隠す・押せなくしている")
 
 if ng:
     print("経路ボタンの点検: だめ")
