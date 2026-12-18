@@ -43,6 +43,19 @@ if swift.exists():
     if "checkNewBuild" not in s:
         ng.append("アプリが古いページ(checkNewBuild だけ)の版の確かめに対応していない")
 
+# 2026-12-18 Takuさん「明日(12/19 松本)の画面に経路ボタンが出ない」
+# 1) 日を変えた先(別の住所)でも新しい版を読む: 読み直しを止める印は「いまの住所の ?v=」で見る(画面全体で1つ覚える形に戻さない)
+m = re.search(r"async function checkNewBuild\(\) \{([\s\S]*?)\n\}", html)
+if not m or "q.get('v') === b" not in m.group(1) or re.search(r"'build-reload'\) === b", m.group(1)):
+    ng.append("版の読み直しが住所ごとになっていない(日を変えた先で古い版が残る)")
+if not re.search(r"const dailyHref = [^\n]*BUILD", html):
+    ng.append("日を変える時の住所(dailyHref)に版の印が付いていない")
+# 2) 行き先を聞く箱・遠すぎる警告が出るカードでも、経路ボタンをその上に出す
+if not re.search(r"btns && asksPlace\(it\) \? `<div class=\"btns\">[\s\S]{0,200}\$\{askPlaceHtml\(it, i\)\}", html):
+    ng.append("警告・行き先の箱が出るカードで、経路ボタンが箱の上に出ない")
+if "btns && !asksPlace(it) ? `<div class=\"btns\">" not in html:
+    ng.append("ふつうのカードの下の経路ボタンがない")
+
 if ng:
     print("経路ボタンの点検: だめ")
     for x in ng:

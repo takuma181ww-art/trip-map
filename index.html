@@ -1067,10 +1067,11 @@ function cardHtml(it, i) {
     ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
     ${it.arrive ? `<div class="note">${esc(hm(it.arrive))} までに着く</div>` : ''}
     ${goHtml(it, i)}
+    ${btns && asksPlace(it) ? `<div class="btns">${btns}</div>` : '' /* 行き先を聞く箱・遠すぎる警告が出る時は、経路ボタンをその上に(長い箱の下に隠れない。12/18) */}
     ${askPlaceHtml(it, i)}
     ${leaveHtml(it, i)}
     ${visitHtml(it, i)}
-    ${btns ? `<div class="btns">${btns}</div>` : ''}
+    ${btns && !asksPlace(it) ? `<div class="btns">${btns}</div>` : ''}
   </article>`;
 }
 
@@ -1861,7 +1862,7 @@ function dailyLabel(date) {
   const rel = date === t ? '今日' : date === addDays(t, 1) ? '明日' : date === addDays(t, -1) ? '昨日' : '';
   return `${m}月${d}日(${weekdayOf(date)})` + (rel ? ` ${rel}` : '');
 }
-const dailyHref = date => `?mode=daily&date=${encodeURIComponent(date)}`;
+const dailyHref = date => `?mode=daily&date=${encodeURIComponent(date)}&v=${encodeURIComponent(BUILD)}`;   // 版の印を付けて、日を変えた先で古い控えのページが出ないように(12/18)
 // 時間のある予定を時刻の順に、時間なしはそのあと(足した順)
 function dailyItems(date) {
   const list = (loadDaily()[date] || []).map(x => ({ ...x }));
@@ -2930,7 +2931,11 @@ function farKm(it) {
   const c = homeCenter();
   if (!c) return 0;
   const km = meters({ lat: c[0], lng: c[1] }, it) / 1000;
-  return km > PLACE_FAR_KM ? Math.round(km) : 0;
+  if (km <= PLACE_FAR_KM) return 0;
+  // 2026-12-18 Takuさん「旅行先(松本)では遠いのが当たり前」: 同じ日に、近く(80km まで)にほかの予定の場所がもう1つあれば、
+  // 取り違えではなく旅行先とみて、遠すぎる警告を出さない(1つだけ遠い予定は今まで通り警告)
+  if (typeof items !== 'undefined' && Array.isArray(items) && items.some(o => o !== it && o && o.lat != null && o.type !== 'move' && meters(o, it) / 1000 <= PLACE_FAR_KM)) return 0;
+  return Math.round(km);
 }
 const asksPlace = it => needsPlace(it) || checksPlace(it) || (it.gcal && !it.noPlace && farKm(it) > 0);
 // ---- 前に行った所(2026-12-05 Takuさん「前に行けた関連の予定の場所を、候補のいちばん上に」) ----
@@ -4702,14 +4707,18 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-18-route2';
+const BUILD = '2026-12-18-route3';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
     const b = (t.match(/const BUILD = '([^']+)'/) || [])[1];
-    if (!b || b === BUILD || store('sessionStorage', 'build-reload') === b) return;
+    // 2026-12-18 Takuさん「明日の画面に経路ボタンが出ない」: 前は「この版にはもう読み直した」を画面全体で1つ覚えていたので、
+    // 今日の画面で読み直したあと、日を変えた先(別の住所)が古い版のままでも読み直さなかった。
+    // いまの住所がもうその版の印(?v=)付きの時だけ止める(くり返し読み直さないため)。住所ごとに1回は必ず読み直す
+    const q = new URLSearchParams(location.search);
+    if (!b || b === BUILD || q.get('v') === b) return;
     store('sessionStorage', 'build-reload', b);
-    const q = new URLSearchParams(location.search); q.set('v', b);
+    q.set('v', b);
     location.replace(location.pathname + '?' + q + location.hash);
   } catch (e) {}
 }

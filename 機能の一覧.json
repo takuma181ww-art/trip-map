@@ -583,6 +583,29 @@
     "window.travBuildCheck = buildCheckOnReturn",
     "func buildCheck()"
    ]
+  },
+  {
+   "名前": "日常のカードの経路ボタン(警告・行き先の箱が出ても上に出る。日を変えた先でも新しい版)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "btns && asksPlace(it) ? `<div class=\"btns\">",
+    "btns && !asksPlace(it) ? `<div class=\"btns\">",
+    "q.get('v') === b"
+   ]
+  },
+  {
+   "名前": "実機の確かめ(いまの版とカードのボタンを Documents/shindan.json に書く)",
+   "種類": "しくみ",
+   "場所": [
+    "ios/Traveler/WebScreen.swift"
+   ],
+   "あるはず": [
+    "func writeDiag()",
+    "shindan.json"
+   ]
   }
  ],
  "消してよいと言われた": []

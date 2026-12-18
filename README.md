@@ -172,7 +172,7 @@ Taku「グリーンエキスポは緑・ワタナベ歯科は青・ホンダと�
 
 - トラベラーは発売するつもりのアプリ。「push した」「公開ページが新しい」では完了にしない。**iPhone のアプリの画面で直しが出たのを見てから**「できた」と言う(12/18: 公開ページは新しいのに、アプリは開きっぱなしの古いページを使い回し、経路ボタンが出なかった)
 - 届くしくみ: アプリは公開ページ(GitHub Pages)を読む。アプリに戻った時(`pageShown` → `travShown`・`buildCheck`)と開いている間3分おきに、ページの `BUILD` と公開中の `BUILD` を比べ、違えば読み直す。古いページ(`travBuildCheck` がない)にはアプリが `checkNewBuild` を直に呼ぶ。このしくみはコミット前の点検(`経路ボタンの点検.py`・`機能の一覧.json`)が見ていて、崩すとコミットが止まる
-- 確かめ方: iPhone ミラーリング(iPhone が使用中だと映らない)か実機に入れる係で、アプリを開き直さずに戻るだけで新しい版になるかを見る。見られない時は「実機ではまだ」と報告の1行目に書き、Takuさんに見てほしい所を1行で頼む
+- 確かめ方(iPhone が使用中でも使える・12/18): アプリは10秒おきに、いまのページの版(BUILD)・カードごとのボタンを `Documents/shindan.json` に書く。Mac で `xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer --domain-identifier com.takuvlog.Traveler.ios --source Documents/shindan.json --destination <置き場>` で取り出して読む(外には送らない)。iPhone ミラーリングは iPhone が使用中だと映らない。見られない時は「実機ではまだ」と報告の1行目に書き、Takuさんに見てほしい所を1行で頼む
 - アプリ(ios/)を直したら `実機に入れる.py 入れる トラベラー` まで(~/.claude/CLAUDE.md の決まり)
 
 ## index.html を直した時(Claude へ: 必ず)

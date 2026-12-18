@@ -103,7 +103,18 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
           cards: [...document.querySelectorAll('#cards .card')].map(c => ({ name: ((c.querySelector('.name') || {}).innerText || '').slice(0, 40),
             btns: [...c.querySelectorAll('.btns a')].map(a => a.textContent.trim().slice(0, 12)), dir: c.querySelectorAll('a[data-dir]').length })),
           items: typeof items !== 'undefined' && Array.isArray(items) ? items.map(it => ({ name: String(it.name || '').slice(0, 40), type: it.type || '', gcal: !!it.gcal,
-            lat: it.lat != null, q: !!it.googleQuery, country: it.country || '', noPlace: !!it.noPlace })) : null })
+            lat: it.lat != null, q: !!it.googleQuery, country: it.country || '', noPlace: !!it.noPlace })) : null,
+          next: (function () {   // 明日の予定も(画面を動かさずに)同じ読み方で読み、ボタンが出る形かを見る。1回だけ読む
+            if (!window.__shindanNext && typeof gcalDay === 'function' && typeof addDays === 'function') {
+              window.__shindanNext = { state: 'reading' };
+              var d = addDays(new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), 1);
+              gcalDay(d).then(function (l) { window.__shindanNext = { state: 'ok', date: d, items: (l || []).map(function (it) {
+                var h = ''; try { h = cardHtml(it, 0); } catch (e) { h = 'ERR ' + e; }
+                return { name: String(it.name || '').slice(0, 40), time: it.time || '', lat: it.lat != null, q: String(it.googleQuery || '').slice(0, 60),
+                         noPlace: !!it.noPlace, type: it.type || '', dirBtns: (h.match(/data-dir=/g) || []).length, err: h.slice(0, 3) === 'ERR' ? h.slice(0, 200) : '' }; }) }; },
+                function (e) { window.__shindanNext = { state: 'err', err: String(e).slice(0, 200) }; });
+            }
+            return window.__shindanNext || null; })() })
         """
         web.evaluateJavaScript(js) { r, e in
             guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
