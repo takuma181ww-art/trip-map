@@ -984,6 +984,11 @@ const placeQuery = it => it.exact || !it.googleQuery ? it.lat + ',' + it.lng : e
 function googleUrl(it) {
   return 'https://www.google.com/maps/search/?api=1&query=' + placeQuery(it);
 }
+// 現在地からその予定への経路(Google マップがそのまま目的地にする)。座標がなければ場所の文字で
+function dirUrl(it, mode) {
+  const dest = it.lat != null ? placeQuery(it) : encodeURIComponent(it.googleQuery || it.name);
+  return `https://www.google.com/maps/dir/?api=1&travelmode=${mode}&destination=${dest}`;
+}
 
 function memoHtml(memo) {
   // 文(。)ごとに分け、「→」でつながった文は番号つきの手順にして読みやすく
@@ -1036,7 +1041,11 @@ function cardHtml(it, i) {
             <a class="btn-google" href="${googleUrl(it)}" target="_blank" rel="noopener">Googleマップ</a>`;
   } else if (hasPlace || it.googleQuery) {
     // 日本の中は Google マップのナビが使えるので、こちらを目立たせる(位置が分からないカレンダーの予定は住所で開く)
-    btns = `<a class="btn-main" href="${googleUrl(it)}" target="_blank" rel="noopener">Googleマップで開く</a>`;
+    // 2026-12-18 Takuさん「経路をボンと押せば目的地になるのが売り」: 経路のボタンは日常の画面で座標が取れた予定にしか出ず、
+    // 旅行の画面・遠い所(座標が付かない)では消えていた。場所の文字か座標があれば、どの画面でも必ず経路を出す(出発地は現在地)
+    btns = `<a class="btn-main" href="${dirUrl(it, 'driving')}" target="_blank" rel="noopener" data-dir="driving">🚗 経路</a>` +
+      `<a class="btn-google" href="${dirUrl(it, 'transit')}" target="_blank" rel="noopener" data-dir="transit">🚇 電車</a>` +
+      `<a class="btn-google" href="${googleUrl(it)}" target="_blank" rel="noopener">地図</a>`;
   }
   // 予定の種類の色(月の画面と同じ表 event-kinds.json): カードの左のふちと、名前の前の札
   const kd = evKind(it.name, it.googleQuery || '');
@@ -2596,9 +2605,8 @@ function leaveMins(d) {
 }
 function leaveHtml(it, i) {
   if (!DAILY || !isPlace(it)) return '';
-  const dir = mode => `https://www.google.com/maps/dir/?api=1&travelmode=${mode}&destination=${placeQuery(it)}`;
-  const now = !(it.arrive || it.time || it.after) ? '' : `<div class="go" data-leave="${i}"${predOf(it) ? ' data-after="1"' : ''}><div class="go-label">出る時刻:現在地が分かると出ます(📍)</div>
-    <div class="go-btns"><a href="${dir('transit')}" target="_blank" rel="noopener">🚇 電車の経路</a><a href="${dir('driving')}" target="_blank" rel="noopener">🚗 車の経路</a></div></div>`;
+  // 現在地からの経路のボタンはカードの下(🚗 経路・🚇 電車)にいつも出すので、ここは出る時刻だけ(2026-12-18)
+  const now = !(it.arrive || it.time || it.after) ? '' : `<div class="go" data-leave="${i}"${predOf(it) ? ' data-after="1"' : ''}><div class="go-label">出る時刻:現在地が分かると出ます(📍)</div></div>`;
   return now + legHtml(it, i);
 }
 // ---- 1つ前の予定から(2026-11-21 Taku「クラーチ→真珠園の区間だけ何分かかるか見たい」) ----
@@ -4692,7 +4700,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-16-stocksearch';
+const BUILD = '2026-12-18-route';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""経路ボタンの点検(2026-12-18 Takuさん「経路をボンと押せば目的地になるのが売り。いつの間にか消えていた」)
+
+予定のカードの下のボタンに、現在地からの Google マップの経路(maps/dir)が必ず入っているかを見る。
+座標がない予定・旅行の画面でも出す形(dirUrl を btns に使う)が崩れたら止める。
+コミット前の点検(.git/hooks/pre-commit)から動く。手で動かす時: python3 _しくみ/経路ボタンの点検.py
+"""
+import re
+import sys
+from pathlib import Path
+
+html = (Path(__file__).resolve().parent.parent / "index.html").read_text(encoding="utf-8")
+ng = []
+
+if not re.search(r"function dirUrl\(it, mode\)[\s\S]{0,300}maps/dir/\?api=1", html):
+    ng.append("dirUrl(現在地からの経路のリンク)がない")
+else:
+    body = re.search(r"function dirUrl\(it, mode\) \{([\s\S]*?)\n\}", html)
+    if not body or "googleQuery" not in body.group(1):
+        ng.append("dirUrl が座標のない予定(場所の文字だけ)に対応していない")
+
+blk = re.search(r"\} else if \(hasPlace \|\| it\.googleQuery\) \{([\s\S]*?)\n  \}", html)
+if not blk:
+    ng.append("カードの下のボタン(日本の予定)の所が見つからない")
+else:
+    for mode in ("driving", "transit"):
+        if f"dirUrl(it, '{mode}')" not in blk.group(1):
+            ng.append(f"カードの下に {mode} の経路ボタンがない")
+    if re.search(r"if \(!?DAILY", blk.group(1)) or "isPlace(" in blk.group(1):
+        ng.append("経路ボタンが日常の画面・座標ありの時だけに絞られている")
+
+if ng:
+    print("経路ボタンの点検: だめ")
+    for x in ng:
+        print("  - " + x)
+    sys.exit(1)
+print("経路ボタンの点検: OK")
