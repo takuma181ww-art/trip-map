@@ -50,11 +50,13 @@ if not m or "q.get('v') === b" not in m.group(1) or re.search(r"'build-reload'\)
     ng.append("版の読み直しが住所ごとになっていない(日を変えた先で古い版が残る)")
 if not re.search(r"const dailyHref = [^\n]*BUILD", html):
     ng.append("日を変える時の住所(dailyHref)に版の印が付いていない")
-# 2) 行き先を聞く箱・遠すぎる警告が出るカードでも、経路ボタンをその上に出す
-if not re.search(r"btns && asksPlace\(it\) \? `<div class=\"btns\">[\s\S]{0,200}\$\{askPlaceHtml\(it, i\)\}", html):
-    ng.append("警告・行き先の箱が出るカードで、経路ボタンが箱の上に出ない")
-if "btns && !asksPlace(it) ? `<div class=\"btns\">" not in html:
-    ng.append("ふつうのカードの下の経路ボタンがない")
+# 2) どのカードでも、今いる所からの経路ボタンを行き先を聞く箱・「出る時刻」「前の予定から」より上に出す
+#    (2026-12-18 夜 Takuさん「2枚目以降に今いる所から行くボタンがない」。カードは高さが決まっていて中でスクロールするので、
+#     下に置くと2枚目以降では見えない。前の点検はボタンが「ある」かしか見ず、置き場所を見落とした)
+if not re.search(r"\$\{btns \? `<div class=\"btns\">\$\{btns\}</div>` : ''[\s\S]{0,400}\$\{askPlaceHtml\(it, i\)\}\s*\$\{leaveHtml\(it, i\)\}", html):
+    ng.append("今いる所からの経路ボタンが、行き先の箱・「出る時刻」「前の予定から」より上に1つだけ出る形になっていない")
+if "🚇 前の予定から</a>" not in html or "🚗 前の予定から</a>" not in html:
+    ng.append("2枚目以降の「前の予定から」(🚇・🚗)が消えている(今いる所からと両方並べる)")
 # 3) 設計の決まり(12/18 Takuさん): 距離の警告は知らせるだけ。ボタンを出す・出さないの条件に遠さ(farKm)を使わない
 card = re.search(r"\nfunction cardHtml\(it, i\) \{([\s\S]*?)\n\}\n", html)
 if not card:
@@ -63,9 +65,13 @@ else:
     c = card.group(1)
     if "farKm" in c or re.search(r"\bfar\b", c):
         ng.append("カードのボタンの条件に遠さ(farKm)が入っている(距離の警告は知らせるだけ)")
-    # ボタンの列を出す所は2つだけ(箱の上・ふつうの下)で、どちらも btns があれば出る
-    if len(re.findall(r"\$\{btns && !?asksPlace\(it\) \? `<div class=\"btns\">\$\{btns\}</div>` : ''", c)) != 2:
+    # ボタンの列を出す所は1つだけで、btns があれば必ず出る(条件を足さない)
+    if len(re.findall(r"\$\{btns \? `<div class=\"btns\">\$\{btns\}</div>` : ''", c)) != 1 or re.search(r"\$\{btns &&", c):
         ng.append("カードのボタンの列が、場所があっても出ない条件になっている")
+    # 置き場所: 「出る時刻・前の予定から」(leaveHtml)と「行けた」(visitHtml)より前
+    pb, pl, pv = c.find("<div class=\"btns\">${btns}"), c.find("${leaveHtml(it, i)}"), c.find("${visitHtml(it, i)}")
+    if min(pb, pl, pv) < 0 or not (pb < pl < pv):
+        ng.append("今いる所からのボタンが「前の予定から」「行けた」より下にある(2枚目以降で見えなくなる)")
 for css in re.findall(r"\.place-line\.far[^{]*\{[^}]*\}|\.card\.far[^{]*\{[^}]*\}", html):
     if ".btns" in css or "pointer-events" in css:
         ng.append("遠すぎる警告の見た目がボタンを隠す・押せなくしている")

@@ -1075,11 +1075,11 @@ function cardHtml(it, i) {
     ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
     ${it.arrive ? `<div class="note">${esc(hm(it.arrive))} までに着く</div>` : ''}
     ${goHtml(it, i)}
-    ${btns && asksPlace(it) ? `<div class="btns">${btns}</div>` : '' /* 行き先を聞く箱・遠すぎる警告が出る時は、経路ボタンをその上に(長い箱の下に隠れない。12/18) */}
+    ${btns ? `<div class="btns">${btns}</div>` : '' /* 今いる所からの 🚗 経路・🚇 電車・地図は、どのカードでも「出る時刻」「前の予定から」・行き先を聞く箱より上に出す。
+      カードは高さが決まっていて中でスクロールするので、下に置くと2枚目以降(前の予定からの箱がある)では見えなくなる(2026-12-18 Takuさん「1軒目を飛ばして2軒目へ今いる所から行けない」) */}
     ${askPlaceHtml(it, i)}
     ${leaveHtml(it, i)}
     ${visitHtml(it, i)}
-    ${btns && !asksPlace(it) ? `<div class="btns">${btns}</div>` : ''}
   </article>`;
 }
 
@@ -4850,7 +4850,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-18-monthstale';
+const BUILD = '2026-12-18-kokohe';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();
