@@ -52,6 +52,10 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         let rc = UIRefreshControl()
         rc.addTarget(self, action: #selector(reload(_:)), for: .valueChanged)
         web.scrollView.refreshControl = rc
+        // 実機の確かめ用(2026-12-18 Takuさん「iPhone ではまだ経路ボタンが出ない。iPhone 側から版を確かめて」)。
+        // 10秒おきに、いま出しているページの版(BUILD)・住所・カードとボタンの数を、アプリの Documents/shindan.json に書く。
+        // Mac から `xcrun devicectl device copy from … --domain-type appDataContainer` で取り出して見る(外には送らない)
+        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.writeDiag() }
         #if targetEnvironment(simulator)
         // 試し用(シミュレータだけ): 起動の引数 `-debugSeed 1` で、今日の予定を1つ入れる
         if UserDefaults.standard.bool(forKey: "debugSeed") {
@@ -88,6 +92,24 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
             }
         }
         #endif
+    }
+
+    /// 実機の確かめ用: いまのページの様子を Documents/shindan.json に書く
+    func writeDiag() {
+        let js = """
+        JSON.stringify({ at: new Date().toString(), href: location.href,
+          build: typeof BUILD !== 'undefined' ? BUILD : null, daily: typeof DAILY !== 'undefined' ? DAILY : null,
+          hasDirUrl: typeof dirUrl === 'function', hasBuildCheck: typeof window.travBuildCheck === 'function',
+          cards: [...document.querySelectorAll('#cards .card')].map(c => ({ name: ((c.querySelector('.name') || {}).innerText || '').slice(0, 40),
+            btns: [...c.querySelectorAll('.btns a')].map(a => a.textContent.trim().slice(0, 12)), dir: c.querySelectorAll('a[data-dir]').length })),
+          items: typeof items !== 'undefined' && Array.isArray(items) ? items.map(it => ({ name: String(it.name || '').slice(0, 40), type: it.type || '', gcal: !!it.gcal,
+            lat: it.lat != null, q: !!it.googleQuery, country: it.country || '', noPlace: !!it.noPlace })) : null })
+        """
+        web.evaluateJavaScript(js) { r, e in
+            guard let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+            let s = (r as? String) ?? "{\"err\":\"\(String(describing: e).prefix(200))\"}"
+            try? s.write(to: dir.appendingPathComponent("shindan.json"), atomically: true, encoding: .utf8)
+        }
     }
 
     /// 今のページのモード(?mode=)
