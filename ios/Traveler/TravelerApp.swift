@@ -21,6 +21,12 @@ struct TravelerApp: App {
                 .environmentObject(router)
                 .environment(\.locale, Locale(identifier: "ja_JP"))
                 // ウィジェットを押した時: traveler://band/start(天気の帯を出す)・traveler://daily
+                #if DEBUG
+                // 試し用(シミュレータだけ): `-debugAddText "明日 カフェ"` で、開いたらすぐ「予定を入れる」を読み取る
+                .task {
+                    if let t = UserDefaults.standard.string(forKey: "debugAddText"), !t.isEmpty { router.openAdd(t) }
+                }
+                #endif
                 .onOpenURL { url in
                     // 天気の枠を押しただけでは帯を出さない(設定で「毎朝自動」をオンにした端末だけ)
                     Shared.registerDefaults()

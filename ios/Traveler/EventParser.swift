@@ -11,6 +11,8 @@ struct Draft {
     var allDay: Bool = false
     var location: String = ""
     var hadTime: Bool = false
+    /// 時刻を AI が当てた(言った時刻ではない)。TimeGuess が「〇〇の後」を先にする
+    var timeByAI: Bool = false
 }
 
 /// 「明日15時 歯医者 たまプラーザ」のような話し言葉を、時刻・名前・場所に分ける。
@@ -60,6 +62,7 @@ enum EventParser {
                 d.location = (loc == d.title || !text.contains(loc)) ? "" : loc
                 if !d.hadTime, (0..<24).contains(a.hour) {
                     d = withTime(d, hour: a.hour, minute: (0..<60).contains(a.minute) ? a.minute : 0, endHM: nil)
+                    d.timeByAI = true
                 }
                 return (d, true)
             } catch {

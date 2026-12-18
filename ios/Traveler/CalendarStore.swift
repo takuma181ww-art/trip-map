@@ -11,6 +11,7 @@ struct Ev: Identifiable, Hashable {
     let allDay: Bool
     let location: String?
     let calendarTitle: String
+    let calendarID: String
     let color: Color
 
     init(_ e: EKEvent) {
@@ -24,6 +25,7 @@ struct Ev: Identifiable, Hashable {
             .trimmingCharacters(in: .whitespaces)
         location = (loc?.isEmpty == false) ? loc : nil
         calendarTitle = e.calendar?.title ?? ""
+        calendarID = e.calendar?.calendarIdentifier ?? ""
         if let cg = e.calendar?.cgColor { color = Color(cgColor: cg) } else { color = .accentColor }
     }
 

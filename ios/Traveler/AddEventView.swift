@@ -15,6 +15,8 @@ struct AddEventView: View {
     @State private var usedAI = false
     @State private var reading = false
     @State private var calendarID = ""
+    /// 時刻を当てた時のわけ(nil = 言った時刻のまま)。確かめ画面で時刻を目立たせる
+    @State private var guessWhy: String?
     @State private var error: String?
     @FocusState private var focused: Bool
     /// 下のカレンダーで選んでいる日(言葉に日にちがない時はこの日。読み取った予定もこの日へ動かせる)
@@ -160,6 +162,24 @@ struct AddEventView: View {
                 Text(binding.wrappedValue.allDay ? "終日"
                      : "\(JP.time.string(from: binding.wrappedValue.start)) 〜 \(JP.time.string(from: binding.wrappedValue.end))")
                     .font(.largeTitle.bold().monospacedDigit())
+                    .foregroundStyle(guessWhy != nil ? Color.orange : Color.primary)
+                    .accessibilityIdentifier("draftTime")
+                // 当てた時刻は目立たせ、その場で30分ずつ動かせる(カレンダーでドラッグしても動かせる)
+                if let why = guessWhy, !binding.wrappedValue.allDay {
+                    Label("時刻はおすすめで入れました(\(why))。違えば下のボタンで動かせます", systemImage: "clock.badge.questionmark")
+                        .font(.headline).foregroundStyle(.orange)
+                        .accessibilityIdentifier("guessWhy")
+                    HStack(spacing: 12) {
+                        ForEach([-60, -30, 30, 60], id: \.self) { mins in
+                            Button(mins > 0 ? "+\(mins)分" : "\(mins)分") {
+                                let sec = TimeInterval(mins * 60)
+                                binding.wrappedValue.start.addTimeInterval(sec)
+                                binding.wrappedValue.end.addTimeInterval(sec)
+                            }
+                            .buttonStyle(.bordered).font(.title3.monospacedDigit())
+                        }
+                    }
+                }
                 Text(binding.wrappedValue.title).font(.largeTitle.weight(.semibold))
                 if !binding.wrappedValue.location.isEmpty {
                     Label(binding.wrappedValue.location, systemImage: "mappin.and.ellipse").font(.title2)
@@ -216,15 +236,27 @@ struct AddEventView: View {
         reading = true
         Task {
             let (d, ai) = await EventParser.parseSmart(t, baseDay: selDay)
-            var out = d
-            // 終日で日にちしかない時は、その日の 0時〜翌0時
+            // 時刻の数字がない時も終日にしない:「ランチの後」はその日のランチの予定の後、言葉の時間帯、なければ空いている枠に1時間(2026-12-18 Taku)
+            let items = store.events(on: d.start).map {
+                DayItem(title: $0.title, location: $0.location ?? "", start: $0.start, end: $0.end,
+                        allDay: $0.allDay, calendarID: $0.calendarID)
+            }
+            let g = TimeGuess.place(d, text: t, dayItems: items)
+            var out = g.draft
+            guessWhy = g.why
+            // 終日で日にちしかない時は、その日の 0時〜翌0時(「終日」と言った時だけ)
             if out.allDay {
                 out.start = JP.cal.startOfDay(for: out.start)
                 out.end = JP.cal.date(byAdding: .day, value: 1, to: out.start)!
             }
             draft = out
             usedAI = ai
-            calendarID = pickCalendar(for: t)?.calendarIdentifier ?? store.writableCalendars.first?.calendarIdentifier ?? ""
+            // 「ランチの後」で基準にした予定があれば、その予定と同じカレンダー(書けるものだけ)
+            if let id = g.calendarID, store.writableCalendars.contains(where: { $0.calendarIdentifier == id }) {
+                calendarID = id
+            } else {
+                calendarID = pickCalendar(for: t)?.calendarIdentifier ?? store.writableCalendars.first?.calendarIdentifier ?? ""
+            }
             reading = false
             #if DEBUG
             // 試し用(シミュレータだけ・押す道具の代わり): `-debugAutoSave 1` で、読み取ったら2秒後にそのまま入れる

@@ -631,6 +631,19 @@
     "&& !placeSure(it)",
     "const CAND_NEAR_KM = 30"
    ]
+  },
+  {
+   "名前": "予定を入れる: 時刻の数字がない時も終日にしない(「ランチの後」はその日のランチの予定の後・同じカレンダー/言葉の時間帯/空いている枠に1時間。当てた時刻はオレンジと±ボタン)",
+   "種類": "しくみ",
+   "場所": [
+    "ios/Traveler/TimeGuess.swift",
+    "ios/Traveler/AddEventView.swift"
+   ],
+   "あるはず": [
+    "static func place(_ d0: Draft, text: String, dayItems: [DayItem]) -> Result",
+    "TimeGuess.place(d, text: t, dayItems: items)",
+    "accessibilityIdentifier(\"guessWhy\")"
+   ]
   }
  ],
  "消してよいと言われた": []
