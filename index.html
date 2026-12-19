@@ -260,6 +260,25 @@
   body.daily .pin.skip.on { background: #f2b705; color: #3d2f00; }
   body.daily .pl-row.skip .pl-drag.off { color: #b98900; }
   .visit small { color: var(--sub); }
+  /* ✓ 行けた・保留はカードの頭(番号・時刻の右)に。切れずにいつも見える(2026-12-19) */
+  .card-head .time { flex: 1; min-width: 0; }
+  .card-head .visit { margin: 0; flex: 0 0 auto; gap: 5px; }
+  .card-head .visit small { display: none; }
+  .visit-q { color: var(--accent); font-size: 13px; }
+  .visit.ask button { border-color: var(--accent); color: var(--accent); }
+  .btns a { white-space: nowrap; }
+  .btns:has(a[data-dir="walking"]:not([hidden])) { gap: 6px; }
+  .btns:has(a[data-dir="walking"]:not([hidden])) a { flex: 1 1 0 !important; min-width: 0; padding: 11px 2px; font-size: 13px; }
+  .btns:has(a[data-dir="walking"]:not([hidden])) a.btn-main { flex: 1.3 1 0 !important; }
+  .card-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .card-foot .shift-btn { margin-left: 0; }
+  /* カードの中に続きがある時は、下のふちに「▼ 下に続き」(指で上に送ると見える。2026-12-19 Takuさん「カードの下が切れて見えない」) */
+  .card.more::after {
+    content: '▼ 下に続き(上に送る)'; position: sticky; bottom: -14px; flex: 0 0 auto; margin: 4px -16px -14px; padding: 10px 0 4px;
+    text-align: center; font-size: 12px; font-weight: 700; color: var(--accent);
+    background: linear-gradient(to bottom, transparent, var(--card) 45%); pointer-events: none;
+  }
+  .card.kinded.more::after { margin-left: -20px; }
   .pin.done { border-color: #2f9e44; color: #2f9e44; }
   .pin.done.on { background: #2f9e44; color: #fff; }
   .pin.skip { opacity: .45; }
@@ -946,7 +965,20 @@ function goHtml(it, i) {
   </div>`;
 }
 // カードの目安の時間を、今の出発地で書き直す(GPS が動くたびにも呼ぶ)
+// 近い所(歩いて15分ほど=1.2kmまで)は、いちばん大きいボタンを 🚶 徒歩に。遠い所は今までどおり 🚗 経路(2026-12-19 Takuさん「歩いて4分の所でも🚗経路」)
+const WALK_FIRST_M = 1200;
+function walkFirst() {
+  document.querySelectorAll('#cards .card[data-i]').forEach(c => {
+    const it = items[+c.dataset.i], w = c.querySelector('a[data-dir="walking"]'), drv = c.querySelector('a[data-dir="driving"]');
+    if (!w || !drv || !it || it.lat == null) return;
+    const near = !!me && map.distance(me, [it.lat, it.lng]) <= WALK_FIRST_M;
+    w.hidden = !near;
+    w.className = near ? 'btn-main' : 'btn-google';
+    drv.className = near ? 'btn-google' : 'btn-main';
+  });
+}
 function updateGoTimes() {
+  walkFirst();
   if (DAILY) updateLeaveTimes();
   document.querySelectorAll('[data-go]').forEach(box => {
     const i = +box.dataset.go, it = items[i], o = goOrigin(i);
@@ -1051,7 +1083,9 @@ function cardHtml(it, i) {
     // 日本の中は Google マップのナビが使えるので、こちらを目立たせる(位置が分からないカレンダーの予定は住所で開く)
     // 2026-12-18 Takuさん「経路をボンと押せば目的地になるのが売り」: 経路のボタンは日常の画面で座標が取れた予定にしか出ず、
     // 旅行の画面・遠い所(座標が付かない)では消えていた。場所の文字か座標があれば、どの画面でも必ず経路を出す(出発地は現在地)
-    btns = `<a class="btn-main" href="${dirUrl(it, 'driving')}" target="_blank" rel="noopener" data-dir="driving">🚗 経路</a>` +
+    // 🚶 徒歩は、今いる所から歩いて15分ほど(1.2km)までの時だけ出し、いちばん目立つボタンにする(🚗 経路はそのまま残す。walkFirst。12/19)
+    btns = (hasPlace ? `<a class="btn-google" href="${dirUrl(it, 'walking')}" target="_blank" rel="noopener" data-dir="walking" hidden>🚶 徒歩</a>` : '') +
+      `<a class="btn-main" href="${dirUrl(it, 'driving')}" target="_blank" rel="noopener" data-dir="driving">🚗 経路</a>` +
       `<a class="btn-google" href="${dirUrl(it, 'transit')}" target="_blank" rel="noopener" data-dir="transit">🚇 電車</a>` +
       `<a class="btn-google" href="${googleUrl(it)}" target="_blank" rel="noopener">地図</a>`;
   }
@@ -1060,12 +1094,13 @@ function cardHtml(it, i) {
   const kdTone = kd && mTone(kd.col);
   // Google で予定に付けた色(長押しで直した色も)があれば、カードの左のふちはその色(月の画面と同じ順)
   const ecol = it.gcal && M_EVCOL[it.cid] && !(kd && String(kd.colorId) === String(it.cid)) ? M_EVCOL[it.cid][0] : kd ? kdTone.bg : '';
+  // ✓ 行けた・保留(行けなかった)はカードの頭(card-head)に置く。カードは高さが決まっていて、下に置くとアプリの日常では切れて見えなかった
+  // (2026-12-19 Takuさん「日常タブは行けたボタンが出てこない」)。旅行も日常も同じ cardHtml なので、両方ここに出る(_しくみ/カードの試し が見る)
   return `<article class="card${ecol ? ' kinded' : ''}" role="listitem" data-i="${i}"${ecol ? ` style="--kind:${ecol}"` : ''}>
     <div class="card-head">
       <div class="num ${DAILY ? (visitOf(it)?.s || '') : hasPlace ? '' : 'plain'}">${it.no ?? ''}</div>
       <div class="time">${timeLabel(it) ? '' : it.time ? hm(it.time) : DAILY || it.local ? '<span class="was">時間なし</span>' : ''}${wasHtml(i)}</div>
-      ${it.gcal ? `<a class="shift-btn" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">カレンダー</a>`
-        : DAILY || it.local ? `<button class="shift-btn" type="button" data-del="${i}">消す</button>` : shiftBtn(i, 'ここから再開')}
+      ${visitHtml(it, i)}
     </div>
     <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}${nameFixNote(it)}</div>
     ${placeLineHtml(it)}
@@ -1079,7 +1114,11 @@ function cardHtml(it, i) {
       カードは高さが決まっていて中でスクロールするので、下に置くと2枚目以降(前の予定からの箱がある)では見えなくなる(2026-12-18 Takuさん「1軒目を飛ばして2軒目へ今いる所から行けない」) */}
     ${askPlaceHtml(it, i)}
     ${leaveHtml(it, i)}
-    ${visitHtml(it, i)}
+    ${(() => {   // カレンダーを開く・消す・ここから再開は、頭から一番下へ移した(頭は ✓ 行けた・保留に使う。2026-12-19)
+      const b = it.gcal ? `<a class="shift-btn" href="${esc(it.link)}" target="_blank" rel="noopener" style="text-decoration:none">カレンダー</a>`
+        : DAILY || it.local ? `<button class="shift-btn" type="button" data-del="${i}">消す</button>` : shiftBtn(i, 'ここから再開');
+      return b ? `<div class="card-foot">${b}</div>` : '';
+    })()}
   </article>`;
 }
 
@@ -1095,11 +1134,16 @@ function visitOf(it, date = data.date) { return loadVisits()[visitId(date, it)];
 // 日常の「skip」は「保留」(今日は行かない。黄色)。もう一度押すと「これから行く」に戻る。その日が過ぎたら「行かなかった」と出す
 // (2026-11-22 Taku「今日は行かないと決めた予定を、保留ボタンで黄色に」)。旅行は今までどおり「行けなかった」(灰色)
 const skipLabel = (date = data.date) => !DAILY ? '行けなかった' : date < todayStr() ? '行かなかった' : '保留';
+// 今日の予定で、始まりの時刻を過ぎたのに「行けた・保留」をまだ押していない(2026-12-19 Takuさん「14:25 なのに 11:00 の予定に『もう出る時間です』」)。
+// こういう予定は「出る時刻」の代わりに「行けた?」を聞き、カードの並びでは次の予定のあとに回す
+function pastDue(it) {
+  return DAILY && it.type !== 'move' && !!it.time && data.date === todayStr() && nowMin() >= toMin(it.time) && !visitOf(it);
+}
 function visitHtml(it, i) {
   if (!(DAILY ? it.type !== 'move' : isPlace(it))) return '';
   const v = visitOf(it);
   const note = v ? `<small>${v.s === 'done' ? `${esc(v.t || '')}${v.auto ? '(自動)' : ''}` : ''}</small>` : '';
-  return `<div class="visit">
+  return `<div class="visit${pastDue(it) ? ' ask' : ''}">${pastDue(it) ? '<b class="visit-q">行けた?</b>' : ''}
     <button type="button" data-visit="${i}:done" class="${v?.s === 'done' ? 'on-done' : ''}">✓ 行けた</button>
     <button type="button" data-visit="${i}:skip" class="${v?.s === 'skip' ? 'on-skip' : ''}">${v?.s === 'skip' && DAILY ? '⏸ ' : ''}${skipLabel()}</button>
     ${note}
@@ -1445,7 +1489,8 @@ function cardOrder() {
   const idx = items.map((_, i) => i);
   if (!DAILY) return idx;
   const v = loadVisits(), st = i => v[visitId(data.date, items[i])]?.s || '';
-  return [...idx.filter(i => !st(i)), ...idx.filter(i => st(i) === 'skip'), ...idx.filter(i => st(i) && st(i) !== 'skip')];   // これから → 保留 → 行けた
+  const due = i => !st(i) && pastDue(items[i]);   // 始まりを過ぎて、まだ押していない予定は「次の予定」のあと(12/19)
+  return [...idx.filter(i => !st(i) && !due(i)), ...idx.filter(due), ...idx.filter(i => st(i) === 'skip'), ...idx.filter(i => st(i) && st(i) !== 'skip')];   // これから → 過ぎた(行けた?) → 保留 → 行けた
 }
 function renderCards() {
   if (!items.length && DAILY) {
@@ -1483,6 +1528,12 @@ function renderCards() {
   document.querySelectorAll('[data-visit]').forEach(b => b.addEventListener('click', () => {
     const [i, s] = b.dataset.visit.split(':'); setVisit(+i, s);
   }));
+  // 続きがあるカードに印(下まで送ったら消す)。旅行も日常も同じ
+  document.querySelectorAll('#cards .card').forEach(c => {
+    const mark = () => c.classList.toggle('more', c.scrollHeight - c.scrollTop - c.clientHeight > 6);
+    c.addEventListener('scroll', mark, { passive: true });
+    mark(); setTimeout(mark, 400);
+  });
 }
 
 function places() { return items.filter(it => it.lat != null); }
@@ -2647,6 +2698,10 @@ function legHtml(it, i) {
 function updateLeaveTimes() {
   document.querySelectorAll('[data-leave]').forEach(box => {
     const it = items[+box.dataset.leave];
+    if (pastDue(it)) {   // 始まりを過ぎた予定に「もう出る時間です」は出さない(12/19)
+      box.querySelector('.go-label').innerHTML = `<b style="color:var(--accent);font-size:15px">${hm(it.time)} を過ぎました</b>(行けたら上の「✓ 行けた」、行かないなら「${skipLabel()}」)`;
+      return;
+    }
     const prev = predOf(it);
     if (prev) {
       // 前の予定が終わったら(行けた・終わる時刻を過ぎた)、今いる所から。まだなら前の予定の場所から
@@ -4850,7 +4905,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-18-kokohe';
+const BUILD = '2026-12-19-cardhead';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

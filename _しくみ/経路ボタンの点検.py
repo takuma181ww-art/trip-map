@@ -68,9 +68,12 @@ else:
     # ボタンの列を出す所は1つだけで、btns があれば必ず出る(条件を足さない)
     if len(re.findall(r"\$\{btns \? `<div class=\"btns\">\$\{btns\}</div>` : ''", c)) != 1 or re.search(r"\$\{btns &&", c):
         ng.append("カードのボタンの列が、場所があっても出ない条件になっている")
-    # 置き場所: 「出る時刻・前の予定から」(leaveHtml)と「行けた」(visitHtml)より前
+    # 置き場所: 「出る時刻・前の予定から」(leaveHtml)より前。「行けた」(visitHtml)は 12/19 からカードの頭(card-head の中・小さい1行)に置く
+    # ので、頭にあるならよい。下に置くならボタンより後(見えなくなるのを防ぐ。見えるかは カードの試し が描いて見る)
     pb, pl, pv = c.find("<div class=\"btns\">${btns}"), c.find("${leaveHtml(it, i)}"), c.find("${visitHtml(it, i)}")
-    if min(pb, pl, pv) < 0 or not (pb < pl < pv):
+    h0 = c.find("<div class=\"card-head\">"); ph = h0, c.find("<div class=\"name\">", h0 + 1)
+    in_head = ph[0] >= 0 and ph[0] < pv < ph[1]
+    if min(pb, pl, pv) < 0 or not (pb < pl) or not (in_head or pl < pv):
         ng.append("今いる所からのボタンが「前の予定から」「行けた」より下にある(2枚目以降で見えなくなる)")
 for css in re.findall(r"\.place-line\.far[^{]*\{[^}]*\}|\.card\.far[^{]*\{[^}]*\}", html):
     if ".btns" in css or "pointer-events" in css:

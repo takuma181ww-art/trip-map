@@ -4,7 +4,8 @@
  "書き方": "新しい機能を足したらここにも足す。名前・種類・場所(リポジトリの頭からのパス)・あるはず(そのファイルのどれかに必ずある短い文字。文字の一致)。コミット前に 機能の点検.py が毎回見る",
  "ほかの点検": [
   "/usr/bin/python3 -I _しくみ/経路ボタンの点検.py",
-  "/usr/bin/python3 -I _しくみ/経路ボタンの試し/試す.py"
+  "/usr/bin/python3 -I _しくみ/経路ボタンの試し/試す.py",
+  "/usr/bin/python3 -I _しくみ/カードの試し/試す.py"
  ],
  "機能": [
   {
@@ -666,6 +667,60 @@
     "static func place(_ d0: Draft, text: String, dayItems: [DayItem]) -> Result",
     "TimeGuess.place(d, text: t, dayItems: items)",
     "accessibilityIdentifier(\"guessWhy\")"
+   ]
+  },
+  {
+   "名前": "カードの頭の ✓ 行けた・保留/行けなかった(旅行も日常も同じ。スクロールしなくても見える)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "${visitHtml(it, i)}",
+    ".card-head .visit {"
+   ]
+  },
+  {
+   "名前": "過ぎた予定は「行けた?」と聞き、カードの並びは次の予定から",
+   "種類": "表示",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "function pastDue(it)",
+    "<b class=\"visit-q\">行けた?</b>",
+    "を過ぎました</b>"
+   ]
+  },
+  {
+   "名前": "近い所(1.2kmまで)は 🚶 徒歩をいちばん目立つボタンに(🚗 経路も残す)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "data-dir=\"walking\" hidden>🚶 徒歩</a>",
+    "function walkFirst()"
+   ]
+  },
+  {
+   "名前": "カードの下の段(カレンダー・消す・ここから再開)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "<div class=\"card-foot\">${b}</div>"
+   ]
+  },
+  {
+   "名前": "カードの続きがある時の「▼ 下に続き」の印",
+   "種類": "表示",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    ".card.more::after"
    ]
   }
  ],
