@@ -81,6 +81,11 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         let calId = parts[1]
         if parts.count == 3, method == "GET" { return ["items": events(calId: calId, q: q)] }
         if parts.count == 3, method == "POST" { return try create(calId: calId, body: body) }
+        if parts.count == 5, parts[4] == "move", method == "POST" { return try move(id: parts[3], from: calId, to: q["destination"] ?? "") }
+        if parts.count == 4, method == "GET" {   // 1件だけ(移したあと、元のカレンダーに残っていないかを見る時)
+            guard let e = find(parts[3]), let c = e.calendar, webId(c) == calId else { throw Err.notFound }
+            return ["id": parts[3], "status": "confirmed", "summary": e.title ?? ""]
+        }
         if parts.count == 4, method == "PATCH" { return try patch(id: parts[3], body: body) }
         if parts.count == 4, method == "DELETE" { return try remove(id: parts[3]) }
         throw Err.notFound
@@ -99,7 +104,7 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         return out
     }
 
-    private enum Err: Error { case notFound, readOnly, notRemoved }
+    private enum Err: Error { case notFound, readOnly, notRemoved, repeating }
 
     /// 祝日のカレンダーは、ページが見分けられるよう id に「#holiday@」を入れる
     private func webId(_ c: EKCalendar) -> String {
@@ -285,6 +290,57 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
         ek.refreshSourcesIfNecessary()   // 早く Google とやりとりするよう促す
         return ["id": id]
+    }
+
+    /// 予定をほかのカレンダーへ移す(カードの「個人/ファミリー」の札をタップ。2026-12-23 Taku)。
+    /// 二重に残さない: 移したあと元のカレンダーを読み直し、残っていたら失敗にする
+    private func move(id: String, from: String, to: String) throws -> Any {
+        guard let e = find(id), let src = e.calendar else { throw Err.notFound }
+        guard let dst = calendar(webId: to) else { throw Err.notFound }
+        guard src.allowsContentModifications, dst.allowsContentModifications else { throw Err.readOnly }
+        guard !e.hasRecurrenceRules else { throw Err.repeating }   // 1回分だけは移せない
+        if src.calendarIdentifier == dst.calendarIdentifier { return ["id": id] }
+        guard webId(src) == from else { throw Err.notFound }
+        store.quietReload()   // 札だけ描きかえるので、ページは読み直さない
+        let title = e.title ?? "", start = e.startDate!, end = e.endDate!
+        func same(in c: EKCalendar) -> [EKEvent] {
+            let p = ek.predicateForEvents(withStart: start.addingTimeInterval(-1), end: max(end, start.addingTimeInterval(60)), calendars: [c])
+            return ek.events(matching: p).filter { ($0.title ?? "") == title && $0.startDate == start }
+        }
+        let before = same(in: src).count
+        var moved = e
+        do {
+            e.calendar = dst
+            try ek.save(e, span: .thisEvent, commit: true)
+        } catch {
+            // アカウントがちがうなどでそのまま移せない時: 写しをつくってから元を消す。元が消えなければ写しを消して、元のままに戻す
+            e.reset()
+            guard e.attendees?.isEmpty ?? true else { throw error }
+            let n = EKEvent(eventStore: ek)
+            n.calendar = dst; n.title = e.title; n.location = e.location; n.notes = e.notes; n.url = e.url
+            n.isAllDay = e.isAllDay; n.startDate = e.startDate; n.endDate = e.endDate
+            n.timeZone = e.timeZone; n.availability = e.availability
+            n.alarms = e.alarms?.map { $0.absoluteDate.map(EKAlarm.init(absoluteDate:)) ?? EKAlarm(relativeOffset: $0.relativeOffset) }
+            try ek.save(n, span: .thisEvent, commit: true)
+            do { try ek.remove(e, span: .thisEvent, commit: true) }
+            catch { try? ek.remove(n, span: .thisEvent, commit: true); throw Err.notRemoved }
+            moved = n
+        }
+        guard same(in: src).count < before else { throw Err.notRemoved }
+        let new = eventId(moved)
+        if new != id {   // id が変わったら、印(位置・行けた など)も一緒に移す
+            var all = Self.marks()
+            if let m = all[id] { all[new] = m; all[id] = nil }
+            for (k, m) in all where m["after"] == "g:" + id { all[k]?["after"] = "g:" + new }
+            UserDefaults.standard.set(all, forKey: Self.ppKey)
+        }
+        ek.refreshSourcesIfNecessary()
+        return ["id": new]
+    }
+
+    /// アプリの「予定を入れる」で入れた予定の、地図の位置の印(ページが読む形)
+    func savePin(_ e: EKEvent, lat: Double, lng: Double) {
+        Self.saveMarks(eventId(e), ["lat": "\(lat)", "lng": "\(lng)", "exact": ""])
     }
 
     // MARK: - 消した予定の見張り(この端末だけ・2日)

@@ -121,12 +121,17 @@ final class CalendarStore: ObservableObject {
         return ek.calendar(withIdentifier: id)
     }
 
-    /// ふだんの入れ先(設定 → なければ iPhone の既定)
+    /// 「個人」と言った時の入れ先(設定 → なければ iPhone の既定)。
+    /// ふだんの入れ先はファミリー(2026-12-23)。設定や既定がファミリーと同じ時は、個人と言っても分かれないので、ほかの書けるカレンダーにする
     var ownCalendar: EKCalendar? {
-        calendar(id: Prefs.d.string(forKey: Prefs.ownCalendarID)) ?? ek.defaultCalendarForNewEvents
+        let fam = familyCalendar?.calendarIdentifier
+        let c = [calendar(id: Prefs.d.string(forKey: Prefs.ownCalendarID)), ek.defaultCalendarForNewEvents].compactMap { $0 }
+        return c.first { $0.calendarIdentifier != fam }
+            ?? writableCalendars.first { $0.calendarIdentifier != fam && $0.source?.sourceIdentifier == familyCalendar?.source?.sourceIdentifier }
+            ?? writableCalendars.first { $0.calendarIdentifier != fam } ?? c.first
     }
 
-    /// 旅行・お出かけの入れ先(設定 → なければ名前に「ファミリー」「家族」「Family」が入ったもの)
+    /// ふだんの入れ先 = ファミリー(設定 → なければ名前に「ファミリー」「家族」「Family」が入ったもの)
     var familyCalendar: EKCalendar? {
         if let c = calendar(id: Prefs.d.string(forKey: Prefs.familyCalendarID)) { return c }
         return writableCalendars.first { c in
@@ -141,7 +146,8 @@ final class CalendarStore: ObservableObject {
         e.alarms = [EKAlarm(relativeOffset: -alarmBefore)]
     }
 
-    func add(_ draft: Draft, calendar: EKCalendar) throws {
+    @discardableResult
+    func add(_ draft: Draft, calendar: EKCalendar) throws -> EKEvent {
         let e = EKEvent(eventStore: ek)
         e.title = draft.title
         e.startDate = draft.start
@@ -151,6 +157,8 @@ final class CalendarStore: ObservableObject {
         e.calendar = calendar
         Self.addDefaultAlarm(e)
         try ek.save(e, span: .thisEvent, commit: true)
+        if let p = draft.pin { WebHost.shared.bridge.savePin(e, lat: p.lat, lng: p.lng) }
         version += 1
+        return e
     }
 }

@@ -13,12 +13,25 @@ struct Draft {
     var hadTime: Bool = false
     /// 時刻を AI が当てた(言った時刻ではない)。TimeGuess が「〇〇の後」を先にする
     var timeByAI: Bool = false
+    /// 地図で見つけた所(正式な名前と住所は location に入れる)
+    var pin: (lat: Double, lng: Double)? = nil
 }
 
 /// 「明日15時 歯医者 たまプラーザ」のような話し言葉を、時刻・名前・場所に分ける。
 /// 日にちと時刻は決まりで読む(いつも同じ答えになるように)。
 /// 名前と場所の分け方は、Apple Intelligence が使える時は端末の中の AI、使えない時は決まりで。
 enum EventParser {
+
+    /// 「個人」「自分」「僕だけ」などと言った時だけ個人のカレンダー。何も言わなければファミリー(2026-12-23 Taku)。
+    /// 「個人面談」「自分で作る」は入れ先の言い方ではない。ページの MINE_RE(index.html)と同じ形
+    static let minePattern = "(?:個人|プライベート)(?:的に|用に|だけ)?(?:の?カレンダー|の予定)?(?:で|に|の|は)|(?:自分|僕|ぼく|俺|おれ|私|わたし)(?:だけの?|の)(?:カレンダー|予定)(?:で|に|は)?|(?:自分|僕|ぼく|俺|おれ|私|わたし)だけ(?:で|に|の|は)?|(?:自分|僕|ぼく|俺|おれ|私|わたし)用(?:で|に)?|(?:^|[\\s　、。])(?:個人|自分|プライベート)(?:で|に|は)?(?=$|[\\s　、。\\d０-９])"
+    static func wantsMine(_ t: String) -> Bool {
+        if t.range(of: "(?:ファミリー|家族)の?(?:カレンダー)?に", options: .regularExpression) != nil { return false }
+        return t.range(of: minePattern, options: .regularExpression) != nil
+    }
+    static func dropMine(_ t: String) -> String {
+        t.replacingOccurrences(of: minePattern, with: " ", options: .regularExpression)
+    }
 
     static var aiAvailable: Bool {
         #if canImport(FoundationModels)
@@ -53,7 +66,7 @@ enum EventParser {
                 場所は地名・駅名・店の名前・施設の名前です。なければ空にします。
                 名前は短く、話した言葉のままにします。
                 """)
-                let r = try await session.respond(to: text, generating: AIParsed.self)
+                let r = try await session.respond(to: dropMine(text), generating: AIParsed.self)
                 let a = r.content
                 let t = a.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !t.isEmpty { d.title = t }
@@ -85,9 +98,10 @@ enum EventParser {
         })
         // 入れ先の言い方は名前に残さない(入れ先は AddEventView が元の文で決める)
         for p in ["トラベラーに予定を入れて", "トラベラーで予定を入れて", "トラベラーに予定を追加", "予定を入れて", "予定を追加",
-                  "ファミリーカレンダーに", "ファミリー カレンダーに", "家族のカレンダーに", "ファミリーに"] {
+                  "ファミリーカレンダーに", "ファミリー カレンダーに", "家族のカレンダーに", "ファミリーに", "ファミリーで"] {
             s = s.replacingOccurrences(of: p, with: " ")
         }
+        s = dropMine(s)
         s = s
             .replacingOccurrences(of: "：", with: ":")
             .replacingOccurrences(of: "　", with: " ")
@@ -167,7 +181,7 @@ enum EventParser {
         if let i = words.firstIndex(where: { w in
             guard let r = w.range(of: "で"), r.lowerBound != w.startIndex, r.upperBound != w.endIndex else { return false }
             let head = String(w[..<r.lowerBound])   // 「【試し】家族で」のように前に何か付いても場所にしない
-            return !["家族", "みんな", "二人", "ふたり", "一人", "ひとり", "車", "電車"].contains { head.hasSuffix($0) }
+            return !["個人", "自分", "家族", "みんな", "二人", "ふたり", "一人", "ひとり", "車", "電車"].contains { head.hasSuffix($0) }
         }) {
             let w = words[i], r = w.range(of: "で")!
             d.location = String(w[..<r.lowerBound])

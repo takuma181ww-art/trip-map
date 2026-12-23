@@ -12,7 +12,7 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     /// 試す時だけ、起動の引数 `-debugBase http://localhost:8799/` で手元のページを開ける(シミュレータ用)
     static let base = UserDefaults.standard.string(forKey: "debugBase") ?? "https://takuma181ww-art.github.io/trip-map/"
     let web: WKWebView
-    private let bridge = CalendarBridge()
+    let bridge = CalendarBridge()
     /// ストックの鍵(ビルドの時にアプリの中へ写したもの。base64 の文字だけ通す)。無ければ渡さない
     static let stockKey: String? = {
         guard let u = Bundle.main.url(forResource: "stock", withExtension: "key"),
