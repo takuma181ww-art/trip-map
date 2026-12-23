@@ -5,7 +5,8 @@
  "ほかの点検": [
   "/usr/bin/python3 -I _しくみ/経路ボタンの点検.py",
   "/usr/bin/python3 -I _しくみ/経路ボタンの試し/試す.py",
-  "/usr/bin/python3 -I _しくみ/カードの試し/試す.py"
+  "/usr/bin/python3 -I _しくみ/カードの試し/試す.py",
+  "/usr/bin/python3 -I _しくみ/声の予定の試し/試す.py"
  ],
  "機能": [
   {
@@ -721,6 +722,80 @@
    ],
    "あるはず": [
     ".card.more::after"
+   ]
+  },
+  {
+   "名前": "声・手入力の予定の入れ先は基本ファミリー(「個人」「自分」「僕だけ」と言った時だけ個人)",
+   "種類": "決まり",
+   "場所": [
+    "ios/Traveler/EventParser.swift"
+   ],
+   "あるはず": [
+    "static func wantsMine"
+   ]
+  },
+  {
+   "名前": "声・手入力の入れ先は基本ファミリー(Safari の入れる枠)",
+   "種類": "決まり",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "const wantsMine"
+   ]
+  },
+  {
+   "名前": "カードの「個人/ファミリー」の札をタップで切り替え(元に二重に残さない)",
+   "種類": "ボタン",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "data-calswap=\"${i}\"",
+    "async function swapCal"
+   ]
+  },
+  {
+   "名前": "札の切り替え: iPhone のカレンダーの予定を移す",
+   "種類": "つなぎ",
+   "場所": [
+    "ios/Traveler/CalendarBridge.swift"
+   ],
+   "あるはず": [
+    "private func move(id: String, from: String, to: String)"
+   ]
+  },
+  {
+   "名前": "予定を入れる確かめ画面の札(タップで個人⇔ファミリー)・住所・候補・Google マップで探す",
+   "種類": "画面",
+   "場所": [
+    "ios/Traveler/AddEventView.swift"
+   ],
+   "あるはず": [
+    "calBadge",
+    "placeAddr",
+    "Google マップで探す"
+   ]
+  },
+  {
+   "名前": "言った場所を Google マップと同じに探して住所まで出す(エア東京・AI東京などの言いかえ・割れたら候補)",
+   "種類": "機能",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "window.travFindPlace = travFindPlace"
+   ]
+  },
+  {
+   "名前": "カードの場所の下の枠に住所を出す(名前だけの場所)",
+   "種類": "表示",
+   "場所": [
+    "index.html"
+   ],
+   "あるはず": [
+    "data-addrfill=\"${i}\"",
+    "async function fillAddrs"
    ]
   }
  ],

@@ -48,19 +48,19 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Picker("ふだんの予定", selection: $ownID) {
-                        Text("iPhone の既定").tag("")
+                    Picker("ふだんの入れ先", selection: $familyID) {
+                        Text("ファミリー").tag("")   // 名前に「ファミリー」が入ったもの
                         ForEach(store.writableCalendars, id: \.calendarIdentifier) { Text($0.title).tag($0.calendarIdentifier) }
                     }
-                    Picker("旅行・お出かけ", selection: $familyID) {
-                        Text("名前に「ファミリー」が入ったもの").tag("")
+                    Picker("「個人」と言った時", selection: $ownID) {
+                        Text("iPhone の既定").tag("")
                         ForEach(store.writableCalendars, id: \.calendarIdentifier) { Text($0.title).tag($0.calendarIdentifier) }
                     }
                     if store.familyCalendar == nil { FamilyMissingNote() }
                 } header: {
                     Text("声で入れた予定の入れ先")
                 } footer: {
-                    Text("「旅行」「お出かけ」が入った予定は旅行・お出かけのカレンダーへ。入れる前の確かめ画面でも変えられます。")
+                    Text("何も言わなければふだんの入れ先へ。「個人」「自分」「僕だけ」などと言うと個人へ。入れる前の画面でも、入れたあとのカードでも、札をタップすると切り替わります。")
                 }
 
                 Section {

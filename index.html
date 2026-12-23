@@ -384,7 +384,15 @@
     font-family: inherit; font-size: 16px; padding: 9px 10px;
   }
   .badge.fam { color: #fff; background: #2f9e44; }
-  .badge.prev { color: #fff; background: #7048e8; }
+  /* 個人/ファミリーの札はボタン(2026-12-23。押すともう片方のカレンダーへ移る) */
+  button.badge { border: 0; font-family: inherit; line-height: inherit; cursor: pointer; position: relative; }
+  button.badge::before { content: ''; position: absolute; inset: -10px -6px; }   /* 指で押せる広さ */
+  button.badge:disabled { opacity: .55; }
+  .place-line .pl-find { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .place-line .pl-find button, .place-line .pl-find a, .qa-where button, .qa-where a { display: block; width: 100%; box-sizing: border-box; text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; font-size: 15px; text-decoration: none; }
+  .place-line .pl-find small, .qa-where small { display: block; color: var(--sub); font-size: 13px; }
+  .qa-where { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; font-size: 16px; }
+  .qa-where button.on { border: 2px solid var(--accent); }
   .namefix { display: block; font-size: 11px; font-weight: 600; color: var(--sub); margin-top: 2px; }
   /* カードの場所名と住所(2026-12-05) */
   .place-line { margin: 4px 0 2px; font-size: 15px; line-height: 1.4; color: var(--sub, #666); }
@@ -785,6 +793,7 @@
     <p class="qa-msg" id="qaMsg" hidden></p>
     <div id="qaConfirm" hidden>
       <div class="qa-big" id="qaBig"></div>
+      <div class="qa-where" id="qaWhere" hidden></div>
       <label>名前<input id="qaTitle" autocomplete="off"></label>
       <label>場所(なくてよい)<input id="qaPlace" autocomplete="off"></label>
       <div class="qa-row"><label>日にち<input type="date" id="qaDate"></label><label>時刻(空なら終日)<input type="time" id="qaTime" step="300"></label></div>
@@ -1043,7 +1052,7 @@ function memoHtml(memo) {
 // (2026-11-22 Taku「階数がないと、結局 Google マップを開いて確かめることになる」)
 function floorOf(it) {
   if (it.floor) return String(it.floor);
-  const t = String(it.googleQuery || it.addr || '').normalize('NFKC');
+  const t = String(it.addrFound || it.googleQuery || it.addr || '').normalize('NFKC');
   const one = '(?:地下\\s*(\\d{1,2})\\s*階|B(\\d{1,2})(?:F|階)?|(\\d{1,2})\\s*(?:階|F))';
   const m = t.match(new RegExp('(?:^|[^A-Za-z0-9])' + one + '(?:\\s*[〜~～\\-]\\s*' + one + ')?(?![A-Za-z0-9])', 'i'));
   if (!m) return '';
@@ -1055,10 +1064,12 @@ function placeLineHtml(it) {
   let nm = '', ad = '';
   if (it.googleQuery) { const s = splitPlace(it.googleQuery); nm = s.name || (s.addr ? '' : s.text); ad = s.addr; }
   else if (it.addr) ad = it.addr;
-  if (nm && nm === it.name) nm = '';
+  // 名前だけの場所(「日本橋三越」など): 住所の枠を空にしない。Google マップと同じに探して住所を出す(fillAddrs。2026-12-23 Takuさん)
+  const find = needsAddr(it), i = find ? items.indexOf(it) : -1;
+  if (nm && nm === it.name && !find) nm = '';
   if (!nm && !ad) return '';
   const far = farKm(it);
-  return `<div class="place-line${far ? ' far' : ''}">📍 ${nm ? `<b>${esc(nm)}</b>` : ''}${ad ? `<span>${esc(ad)}</span>` : ''}` +
+  return `<div class="place-line${far ? ' far' : ''}">📍 ${nm ? `<b>${esc(nm)}</b>` : ''}${ad ? `<span>${esc(ad)}</span>` : ''}${find ? `<span data-addrfill="${i}">住所を調べています…</span>` : ''}` +
     (far ? `<em>⚠️ ふだんいる所から約${far}km。場所が合っているか確かめてください</em>` : '') + '</div>';
 }
 function cardHtml(it, i) {
@@ -1102,7 +1113,7 @@ function cardHtml(it, i) {
       <div class="time">${timeLabel(it) ? '' : it.time ? hm(it.time) : DAILY || it.local ? '<span class="was">時間なし</span>' : ''}${wasHtml(i)}</div>
       ${visitHtml(it, i)}
     </div>
-    <div class="name">${it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : ''}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}${nameFixNote(it)}</div>
+    <div class="name">${calBadgeHtml(it, i)}${kd ? `<span class="badge" style="background:${kdTone.bg};color:${kdTone.fg}">${esc((kd.mark || '') + kd.name)}</span> ` : ''}${esc(it.name)}${floorOf(it) ? ` <span class="badge floor">${esc(floorOf(it))}</span>` : ''}${it.local && !DAILY ? ' <span class="badge">この iPhone だけ</span>' : ''}${nameFixNote(it)}</div>
     ${placeLineHtml(it)}
     <div class="memo">${memoHtml(it.memo)}</div>
     ${ttHtml(it, i)}
@@ -1524,6 +1535,7 @@ function renderCards() {
   }));
   updateGoTimes();
   renderTT();
+  if (DAILY) fillAddrs();       // 名前だけの場所の住所を埋める
   if (DAILY) fillAskPlaces();   // 行き先のない予定の候補を探す
   document.querySelectorAll('[data-visit]').forEach(b => b.addEventListener('click', () => {
     const [i, s] = b.dataset.visit.split(':'); setVisit(+i, s);
@@ -2000,7 +2012,7 @@ const PLACES_KEY = 'AIzaSyAaQ8vlRiBZGH8ogLl-L8fXjpqstf-VDfg';
 const PLACES_DAILY_MAX = 60;
 // 2026-12-05 Takuさん「昼過ぎで60回は多すぎる」: 数えるのは Google が答えた時だけ(失敗は数えない)。
 // 何に使ったかも数えて、便利メニューに出す(次に多かった時にすぐ分かるように)
-const PLACES_WHY = { cand: '予定の候補', addr: '予定の住所', hist: '前に行った所', here: '今ここ', search: '自分で探した' };
+const PLACES_WHY = { cand: '予定の候補', addr: '予定の住所', hist: '前に行った所', here: '今ここ', search: '自分で探した', voice: '入れる予定の場所' };
 const placesUsed = () => +(store('localStorage', 'places-used:' + todayStr()) || 0);
 const placesLeft = () => !!PLACES_KEY && placesUsed() < PLACES_DAILY_MAX;
 function placesWhy() { try { return JSON.parse(store('localStorage', 'places-why:' + todayStr()) || '{}') || {}; } catch (e) { return {}; } }
@@ -2148,6 +2160,166 @@ function placesCachePut(q, c, r) {
   findPlaces.cache = findPlaces.cache.slice(-PLACES_CACHE_MAX);
   try { localStorage.setItem(PLACES_CACHE_KEY, JSON.stringify(findPlaces.cache)); }
   catch (e) { findPlaces.cache = findPlaces.cache.slice(-50); store('localStorage', PLACES_CACHE_KEY, JSON.stringify(findPlaces.cache)); }   // 入りきらない時は新しい50件だけ
+}
+// ---- 言った場所を、Google マップで探すのと同じ所まで(2026-12-23 Takuさん「エア東京と言ったら、Google マップで検索するのと同じことを裏でやって、住所が出るところまで」) ----
+// アプリの「予定を入れる」・Safari の入れる枠・日常のカード・場所のない予定の候補が、みんなここを使う。
+// 返すのは { state: 'one'(これ) | 'many'(決めつけず選んでもらう) | 'none', list: [上の3つまで], url: Google マップの検索 }
+// 聞き間違いに強くする: 元の言葉でぴったりの名前がなければ、言いかえ(エア⇔エアー⇔Aer⇔AI・のばす音・ひらがな/カタカナ)で探し直し、
+// 出てきた名前を「音」(soundKey)でくらべる。Google は「エア東京」「AI東京」のままでは Aer TOKYO を出さない(12/23 確かめた)
+const mapSearchUrl = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+const AIR_RE = /(^|[^a-z])(?:aer|air|ai)(?=$|[^a-z]|tokyo)|エーアイ|エアー?|えあー?/i;
+const TOKYO_RE = /tokyo|とうきょう|トーキョー|トウキョウ/gi;
+const flatKey = t => kanaKey(t).replace(/tokyo|とうきょう|とーきょー/g, '東京').replace(/[ー'’&＆!！]/g, '');
+const soundKey = t => flatKey(nfk(t).replace(new RegExp(AIR_RE.source, 'gi'), (m, a) => (a || '') + 'えあ'));
+// どこにでもある種類の言葉。1つに決めつけず、必ず選んでもらう
+const PLACE_KIND = /^(?:歯医者|歯科|病院|内科|眼科|皮膚科|耳鼻科|小児科|整形外科|接骨院|整骨院|薬局|美容院|美容室|床屋|銀行|郵便局|図書館|市役所|区役所|公園|プール|ジム|サウナ|温泉|銭湯|映画館?|美術館|博物館|動物園|水族館|カフェ|喫茶店?|ラーメン屋?|寿司屋?|焼肉屋?|居酒屋|レストラン|ホテル|コンビニ|スーパー|ガソリンスタンド|駐車場|本屋|花屋|パン屋)(?:さん)?$/;
+// 場所ではない言葉。予定の名前がこれだけの時は探さない(検索の回数もつかわない)
+const NOT_PLACE = /^(?:予定|会議|打ち?合わ?せ|ミーティング|mtg|電話|仕事|作業|休み|誕生日|買い物|掃除|洗濯|ランチ|ディナー|昼食|夕食|朝食|朝ごはん|昼ごはん|晩ごはん|夜ごはん|飲み会|待ち合わせ|旅行|お出かけ|おでかけ|散歩|宿題|勉強|撮影|編集|練習|運動|検診|定期検診|車検|点検|引き取り|受け取り|送り|迎え|お迎え|面談|個人面談)$/i;
+function placeScore(q, name, key = soundKey) {
+  const a = key(q), b = key(name);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (b.startsWith(a) && a.length >= 2) return /^(?:本店|本館|医院|くりにっく)$/.test(b.slice(a.length)) ? .97 : a.length >= 4 ? .9 : .8;
+  if (b.includes(a) && a.length >= 2) return .8;
+  if (a.includes(b) && b.length >= 3) return .86;
+  const two = t => { const o = []; for (let k = 0; k < t.length - 1; k++) o.push(t.slice(k, k + 2)); return o; };
+  const x = two(a), y = two(b); if (!x.length || !y.length) return 0;
+  const rest = [...y]; let hit = 0;
+  for (const w of x) { const k = rest.indexOf(w); if (k >= 0) { hit++; rest.splice(k, 1); } }
+  return .7 * 2 * hit / (x.length + y.length);
+}
+// 言いかえ。hear = 聞き間違いやすい言葉(エア/AI)・ほかは のばす音とかな
+function placeVariants(q) {
+  const n = nfk(q), hear = [], kana = [];
+  if (AIR_RE.test(n)) for (const w of ['エアー', 'Aer ', 'Air ']) hear.push(n.replace(AIR_RE, (m, a) => (a || '') + w).replace(TOKYO_RE, w === 'エアー' ? '東京' : 'TOKYO').replace(w === 'エアー' ? /$^/ : /東京/, 'TOKYO'));
+  const k = n.match(/[ァ-ヶー]{2,}/);
+  if (k) kana.push(n.replace(k[0], k[0].endsWith('ー') ? k[0].slice(0, -1) : k[0] + 'ー'));
+  else if (/[ぁ-ん]{3,}/.test(n)) kana.push(n.replace(/[ぁ-んー]{3,}/, w => w.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60))));
+  const tidy = l => [...new Set(l.map(v => v.replace(/\s+/g, ' ').trim()))].filter(v => v && v !== n);
+  return { hear: tidy(hear), kana: tidy(kana) };
+}
+// その日のほかの予定の場所(印のあるもの・前に調べて覚えているものだけ。新しくは探さない)。time に近い順
+async function dayPoints(date, time, skipId) {
+  if (!date || !gcalToken()) return [];
+  if (!gcalCals.length) gcalCals = await gcalCalendars();
+  const q = new URLSearchParams({ timeMin: date + 'T00:00:00+09:00', timeMax: addDays(date, 1) + 'T00:00:00+09:00', singleEvents: 'true', maxResults: '50' });
+  let geo = {}; try { geo = JSON.parse(localStorage.getItem(GEO_KEY) || '{}') || {}; } catch (e) {}
+  const out = [], t0 = time ? toMin(time) : 12 * 60;
+  await Promise.all(gcalCals.map(c => gapi(`calendars/${encodeURIComponent(c.id)}/events?${q}`).then(r => {
+    for (const e of r.items || []) {
+      if (e.status === 'cancelled' || e.id === skipId || !e.location) continue;
+      const pp = e.extendedProperties?.private || {}, g = pp.lat && pp.lng ? [+pp.lat, +pp.lng] : geo[e.location];
+      if (Array.isArray(g)) out.push({ p: [+g[0], +g[1]], d: e.start?.dateTime ? Math.abs(toMin(jstHM(e.start.dateTime)) - t0) : 9999 });
+    }
+  }).catch(() => {})));
+  return out.sort((a, b) => a.d - b.d).map(x => x.p);
+}
+// opt: near=[緯度,経度](探す中心)・date/time(その日のほかの予定の近く)・title(場所と言っていない=予定の名前で探す)
+async function travFindPlace(q0, opt = {}) {
+  const q = cleanQuery(q0), url = mapSearchUrl(q), none = { state: 'none', q, url, list: [] };
+  if (!q || (opt.title && NOT_PLACE.test(q))) return { ...none, skip: true };
+  let c = opt.near || null;
+  if (!c && opt.date) { try { c = (await Promise.race([dayPoints(opt.date, opt.time), sleep(2500).then(() => [])]))[0] || null; } catch (e) {} }
+  c = c || homeCenter() || (DAILY ? searchCenter() : null);
+  const kind = PLACE_KIND.test(q), all = [];
+  let err = false;
+  const ask = async w => {
+    let r = placesCacheGet(w, c);
+    if (!r) {
+      try {
+        if (placesLeft()) { r = await findPlacesGoogle(w, c, opt.why || 'voice'); placesCachePut(w, c, r); }
+        else if (w === q) r = await findPlaces(w);   // きょうの回数を使い切った時は無料の地図
+      } catch (e) { err = true; }
+    }
+    for (const x of r || []) {
+      if (all.some(o => o.name === x.name && meters(o, x) < 80)) continue;
+      all.push({ name: x.name, addr: x.addr || '', kind: x.kind || '', lat: x.lat, lng: x.lng, country: x.country || 'jp', ...(x.kr ? { kr: x.kr } : {}), s: placeScore(q, x.name), n: all.length });
+    }
+  };
+  await ask(q);
+  if (!kind) {
+    const v = placeVariants(q), best = key => all.reduce((m, x) => Math.max(m, placeScore(q, x.name, key)), 0);
+    if (best(flatKey) < .95) for (const w of v.hear) { if (best(soundKey) >= 1) break; await ask(w); }
+    if (best(soundKey) < .7) for (const w of v.kana.slice(0, 1)) await ask(w);
+  }
+  if (err && !all.length) return { ...none, error: true };
+  const km = x => c ? meters({ lat: c[0], lng: c[1] }, x) / 1000 : 0;
+  let list = all.sort((a, b) => b.s - a.s || a.n - b.n);
+  if (kind) list = list.sort((a, b) => km(a) - km(b));
+  if (opt.title && !kind) list = list.filter(x => x.s >= .55);   // 名前で探した時は、似ていない所は出さない
+  if (!list.length) return none;
+  const top = list[0], rivals = list.filter(x => x !== top && x.s >= top.s - .05 && meters(x, top) > 300);
+  const one = !kind && top.s >= .86 && !rivals.length && (km(top) <= PLACE_FAR_KM || top.s >= .97);
+  const out = one ? [top, ...list.slice(1).filter(x => x.s >= .75)] : list;
+  return { state: one ? 'one' : 'many', q, url, list: out.slice(0, 3).map(x => ({ ...x, s: +x.s.toFixed(2), km: c ? +km(x).toFixed(1) : null })) };
+}
+window.travFindPlace = travFindPlace;   // アプリの「予定を入れる」が呼ぶ(鍵がこのページからしか使えないため)
+// カード: 場所が名前だけの予定(住所が書いていない)。カレンダーには勝手に書かず、出すだけ。割れた時は選ぶと予定に入る
+const needsAddr = it => DAILY && !!it.gcal && !it.noPlace && !!it.googleQuery && !splitPlace(it.googleQuery).addr;
+async function fillAddrs() {
+  for (const el of [...document.querySelectorAll('#cards [data-addrfill]')]) {
+    const it = items[+el.dataset.addrfill], q = it && splitPlace(it.googleQuery).text;
+    if (!it) continue;
+    let r = null;
+    try { r = await travFindPlace(q, { near: it.lat != null ? [it.lat, it.lng] : dayAnchors(it)[0], why: 'addr' }); } catch (e) {}
+    if (!el.isConnected) continue;
+    // 地図の位置が決まっている予定は、その位置の所だけを「これ」とみる
+    if (r?.list.length && it.pinFixed) { const h = r.list.find(x => meters(x, it) < 500); if (h) r = { ...r, state: 'one', list: [h] }; else if (r.state === 'one') r = { ...r, state: 'many' }; }
+    if (r?.state === 'one') { it.addrFound = r.list[0].addr; el.textContent = [r.list[0].name !== q ? r.list[0].name : '', r.list[0].addr].filter(Boolean).join(' '); }
+    else {
+      el._found = r?.list || [];
+      el.innerHTML = (el._found.length ? '<small>どこですか?(押すと決まります)</small>' : '<small>場所が見つかりませんでした</small>') +
+        `<span class="pl-find">${it.canWrite ? el._found.map((x, k) => `<button type="button" data-addrpick="${el.dataset.addrfill}:${k}"><b>${esc(x.name)}</b><small>${esc(candSub(x))}</small></button>`).join('') : ''}<a href="${esc(r?.url || mapSearchUrl(q))}" target="_blank" rel="noopener">🔎 Google マップで探す</a></span>`;
+    }
+    el.closest('.card')?.dispatchEvent(new Event('scroll'));   // 「下に続き」の印を見直す
+  }
+}
+// ---- 札をタップで 個人 ⇔ ファミリー(2026-12-23 Takuさん) ----
+// Google と直接の時は Google の「移す」(events.move)、iPhone のカレンダーの時はアプリ(CalendarBridge の move)。どちらも移すので、元に二重には残らない。
+// 移したあとで元のカレンダーを読み、まだ残っていたら成功と言わない
+const calClass = cal => cal === 'ファミリー' ? 'fam' : cal === '個人' ? 'me' : '';
+const swapName = it => it?.gcal && it.canWrite && it.eventId ? { 'ファミリー': '個人', '個人': 'ファミリー' }[it.cal] || '' : '';
+function calBadgeHtml(it, i) {
+  if (!it.gcal) return '';
+  const to = swapName(it), cls = `badge ${calClass(it.cal)}`;
+  return to ? `<button type="button" class="${cls}" data-calswap="${i}" aria-label="${esc(it.cal)}のカレンダー。押すと${to}へ移す">${esc(it.cal)} ⇄</button> ` : `<span class="${cls}">${esc(it.cal)}</span> `;
+}
+async function swapCal(i) {
+  const it = items[i], to = swapName(it), dst = gcalCals.find(c => c.label === to && c.canWrite);
+  if (!to || it.moving) return false;
+  if (!dst) { toast(`「${to}」のカレンダーがここに見つかりません${to === 'ファミリー' ? '(設定 → ファミリーの直し方)' : ''}`); return false; }
+  if (it.repeat) { toast('くり返しの予定は、ここでは移せません(カレンダーのアプリで直してください)'); return false; }
+  if (it.guests || !it.host) { toast('ほかの人を呼んでいる予定は、ここでは移せません'); return false; }
+  const btns = () => document.querySelectorAll(`[data-calswap="${i}"]`), src = it.calId, ev = (c, id) => `calendars/${encodeURIComponent(c)}/events/${encodeURIComponent(id)}`;
+  it.moving = true; btns().forEach(b => { b.disabled = true; b.textContent = '移しています…'; });
+  let ok = false;
+  try {
+    const r = await gapi(`${ev(src, it.eventId)}/move?destination=${encodeURIComponent(dst.id)}`, { method: 'POST' });
+    const oldId = it.eventId, id = r?.id || oldId;
+    ok = true;
+    it.calId = dst.id; it.cal = dst.label; it.shared = dst.label === 'ファミリー' || !!dst.shared; it.eventId = id;
+    if (r?.htmlLink) it.link = r.htmlLink;
+    if (id !== oldId) {   // iPhone のカレンダーは移すと id が変わることがある
+      const a = 'g:' + oldId, b = 'g:' + id;
+      it.id = b; items.forEach(x => { if (x.after === a) x.after = b; });
+      const h = loadCandHide(); if (h[oldId]) { h[id] = h[oldId]; delete h[oldId]; saveCandHide(h); }
+    }
+    // 元のカレンダーに残っていないか(ここで見つかったら、二重)
+    let left = null; try { left = await gapi(ev(src, oldId)); } catch (e) { if (e.auth) throw e; }
+    if (left && left.status !== 'cancelled' && left.id) { toast(`⚠️ 「${to}」へ移しましたが、元のカレンダーにも残っています。カレンダーで確かめてください`); it.dup = true; }
+    else toast(`「${it.name}」を${to}へ移しました(もう一度押すと戻ります)`);
+    // 位置・行けた などの印と色が、移した先に残っているか(なければ書き直す)
+    if (!IN_APP || GDIRECT) {
+      const now = await gapi(ev(dst.id, id)), pp = now?.extendedProperties?.private || {}, lost = Object.keys(it.pp || {}).some(k => pp[k] !== it.pp[k]);
+      if (lost || (it.gcid && now?.colorId !== it.gcid)) await gapi(ev(dst.id, id), { method: 'PATCH', body: JSON.stringify({ ...(lost ? { extendedProperties: { private: it.pp } } : {}), ...(it.gcid ? { colorId: it.gcid } : {}) }) });
+    }
+  } catch (e) {
+    if (!ok) toast(e.auth ? 'カレンダーとのつながりが切れました。もう一度つないでください' : '移せませんでした(予定は元のままです)');
+  }
+  it.moving = false; recheckSig = null;
+  if (ok && !$('#planner').hidden) plDirty = true;
+  btns().forEach(b => { const t = document.createElement('template'); t.innerHTML = calBadgeHtml(it, i).trim(); b.replaceWith(t.content.firstChild); });
+  return ok;
 }
 function setupDailyAdd() {
   const f = $('#dailyAdd'), sheet = $('#findSheet');
@@ -2950,6 +3122,7 @@ async function gcalDay(date) {
     it.guests = (e.attendees || []).filter(a => !a.self && !a.resource).length;
     it.host = !e.attendees?.length || !!e.organizer?.self;
     it.shared = c.label === 'ファミリー' || !!c.shared;
+    it.repeat = !!e.recurringEventId || String(e.id).includes('~');   // くり返しの予定は札で移さない(1回分だけは移せないため)
     it.desc = e.description || '';
     if (e.travUndeleted) it.undeleted = true;   // アプリ: 消したのに Google から戻ってきた
     // 行けた・保留を端末とカレンダーでそろえる: まだ書いていない端末の記録はカレンダーへ。書いたあとでカレンダーが変わっていたら(ほかの端末で押した)カレンダーに合わせる
@@ -3146,6 +3319,8 @@ async function placeCands0(it) {
     if (!out.some(r => r.fromText)) { const g = await geocode(it.googleQuery); if (g) add([{ name: s.name || s.text, addr: s.addr, lat: g[0], lng: g[1], country: 'jp', kind: g[2] ? '住所のあたり' : '', fromText: true }]); }
     if (s.name && !out.some(r => r.fromText)) { try { add((await findPlaces(s.name, { near: true, why: 'cand' })).slice(0, 2)); } catch (e) {} }
   }
+  // 予定の名前が店の名前の時(「エア東京」): 言いかえて探した所を先に(2026-12-23)
+  if (!it.googleQuery && !far) { try { const r = await travFindPlace(it.name, { near: dayAnchors(it)[0], title: true, why: 'cand' }); if (r.state === 'one') add(r.list.slice(0, 1)); } catch (e) {} }
   if (out.length < 4) { try { add((await findPlaces(it.name, { near: true, why: 'cand' })).slice(0, 4)); } catch (e) {} }
   if (!out.length) { try { add((await findPlaces(it.name, { why: 'cand' })).slice(0, 4)); } catch (e) {} }   // 近く(30km)に無ければ 80km まで
   return (far ? out.filter(r => meters(r, it) > 1000) : out).slice(0, 5);
@@ -3188,7 +3363,7 @@ function drawAskList(box) {
   list.innerHTML = found.length
     ? found.map((r, k) => candSw(`${i}:${k}`, `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${candBadge(r, k, found)}<b>${esc(r.name)}</b><small>${esc(candSub(r))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`)).join('')
       + '<small class="cand-tip">いらない候補は、左にスワイプか長押しで消せます</small>'
-    : '<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small>';
+    : `<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small><a class="cand" href="${esc(mapSearchUrl(askQuery(it)))}" target="_blank" rel="noopener"><b>🔎 Google マップで探す</b></a>`;
 }
 const candSw = (ik, inner) => `<div class="cand-sw" data-candsw="${ik}"><button type="button" class="cand-del" data-canddel="${ik}" tabindex="-1">削除</button>${inner}</div>`;
 // 場所を入れる前の確かめ(2026-12-05 Takuさん「候補をタップした瞬間に予定へ入ってしまう」)。
@@ -3326,6 +3501,10 @@ async function setEventNoPlace(i, stay = false) {
 }
 function bindAskPlaces() {
   $('#cards').addEventListener('click', e => {
+    const sw = e.target.closest('[data-calswap]');
+    if (sw) { e.preventDefault(); swapCal(+sw.dataset.calswap); return; }
+    const ap = e.target.closest('[data-addrpick]');
+    if (ap) { const [i, k] = ap.dataset.addrpick.split(':').map(Number); setEventPlace(i, ap.closest('[data-addrfill]')._found[k]); return; }
     const a = e.target.closest('[data-cand], [data-askmore], [data-asknone]');
     if (!a) {
       if (DAILY && e.target.closest('[data-big]')) { openPlanner(null); return; }
@@ -3447,7 +3626,7 @@ async function closePlanner() {
   if (plDirty) location.href = dailyHref(data.date);   // 足した・決めたものをいつもの画面にも出す
 }
 function plRowHtml(it, i) {
-  const badge = it.gcal ? `<span class="badge ${it.cal === 'ファミリー' ? 'fam' : it.cal === '個人' ? 'me' : ''}">${esc(it.cal)}</span> ` : '';
+  const badge = calBadgeHtml(it, i);
   const where = it.lat != null ? `<small>📍 ${esc(it.googleQuery || it.addr || '地図に印あり')}${farKm(it) ? ` <b style="color:#c92a2a">⚠️ 約${farKm(it)}km 遠すぎます</b>` : ''}</small>` : it.noPlace ? '<small>場所なし</small>' : '';
   let ask = '';
   if (asksPlace(it)) {
@@ -3873,6 +4052,8 @@ function setupPlanner() {
     drawPlannerMap(true);
   });
   $('#planner').addEventListener('click', async e => {
+    const sw = e.target.closest('[data-calswap]');
+    if (sw) { swapCal(+sw.dataset.calswap); return; }
     const b = e.target.closest('[data-plcand],[data-plnone],[data-plmore],[data-pladd]');
     if (!b) {
       const row = e.target.closest('[data-plrow]');
@@ -4502,10 +4683,16 @@ function monthGo(y, m) {
 // ---- 月の画面の赤い「予定を入れる」(2026-12-11 Taku「音声入力と打ち込みの両方」) ----
 // アプリの中: アプリの入れる画面(話す・打つ・端末の AI で読み取り・iPhone のカレンダー経由で Google へ)を開く。選んでいた日を渡す
 // Safari: この枠で読み取り → 大きな字で確かめ → Google カレンダーへ直接。旅行・お出かけの言葉があればファミリー、ほかは自分のカレンダー
+//   → 2026-12-23 から: 何も言わなければファミリー。「個人」「自分」「僕だけ」などと言った時だけ個人(wantsMine)
 // 場所のある予定は、Mac の同期(travellist-sync)が次の回にトラベルリストへ入れる(今まで通り)
+// 「個人」「自分」「僕だけ」などと言った時だけ個人。何も言わなければファミリー(2026-12-23 Takuさん)。アプリの EventParser.mineRe と同じ形
+// 「個人面談」「自分で作る」は入れ先の言い方ではないので外す
+const MINE_RE = /(?:個人|プライベート)(?:的に|用に|だけ)?(?:の?カレンダー|の予定)?(?:で|に|の|は)|(?:自分|僕|ぼく|俺|おれ|私|わたし)(?:だけの?|の)(?:カレンダー|予定)(?:で|に|は)?|(?:自分|僕|ぼく|俺|おれ|私|わたし)だけ(?:で|に|の|は)?|(?:自分|僕|ぼく|俺|おれ|私|わたし)用(?:で|に)?|(?:^|[\s　、。])(?:個人|自分|プライベート)(?:で|に|は)?(?=$|[\s　、。\d０-９])/g;
+const wantsMine = t => !/(?:ファミリー|家族)の?(?:カレンダー)?に/.test(t) && new RegExp(MINE_RE.source).test(t);
 function qaParse(raw, baseDay) {
   let s = String(raw || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/：/g, ':').replace(/[　、。]/g, ' ');
-  for (const p of ['トラベラーに予定を入れて', '予定を入れて', '予定を追加', 'ファミリーカレンダーに', 'ファミリー カレンダーに', '家族のカレンダーに', 'ファミリーに']) s = s.split(p).join(' ');
+  for (const p of ['トラベラーに予定を入れて', '予定を入れて', '予定を追加', 'ファミリーカレンダーに', 'ファミリー カレンダーに', '家族のカレンダーに', 'ファミリーに', 'ファミリーで']) s = s.split(p).join(' ');
+  s = s.replace(MINE_RE, ' ');
   const take = re => { const m = s.match(re); if (m) s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length); return m; };
   const today = todayStr(), y0 = +today.slice(0, 4), md = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   let day = baseDay || today, g;
@@ -4536,7 +4723,7 @@ function qaParse(raw, baseDay) {
   };
   let words = s.split(/\s+/).map(trim).filter(w => w && !['の', 'に', 'で', 'は', 'を', 'から', 'まで', 'へ'].includes(w));
   let title = '', place = '';
-  const i = words.findIndex(w => { const k = w.indexOf('で'); return k > 0 && k < w.length - 1 && !['家族', 'みんな', '二人', 'ふたり', '一人', 'ひとり', '車', '電車'].some(x => w.slice(0, k).endsWith(x)); });
+  const i = words.findIndex(w => { const k = w.indexOf('で'); return k > 0 && k < w.length - 1 && !['個人', '自分', '家族', 'みんな', '二人', 'ふたり', '一人', 'ひとり', '車', '電車'].some(x => w.slice(0, k).endsWith(x)); });
   if (i >= 0) {
     const w = words[i], k = w.indexOf('で'); place = w.slice(0, k); title = trim(w.slice(k + 1)); words.splice(i, 1);
     if (!title && words.length) title = words.shift();
@@ -4548,12 +4735,15 @@ function qaParse(raw, baseDay) {
 }
 let qaRec = null;
 function qaMsg(t) { $('#qaMsg').hidden = !t; $('#qaMsg').textContent = t || ''; }
+// 入れる前の札: 押すと 個人 ⇔ ファミリー
+const qaCalNow = () => gcalCals.find(c => c.id === $('#qaCal').value);
+const qaOther = () => gcalCals.find(c => c.canWrite && c.label === (qaCalNow()?.label === 'ファミリー' ? '個人' : 'ファミリー'))?.id || '';
 function qaShowBig() {
   const d = $('#qaDate').value, t = $('#qaTime').value, n = $('#qaTitle').value.trim() || '予定', p = $('#qaPlace').value.trim();
   const dt = d ? new Date(d + 'T00:00:00') : null;
   const rel = d === todayStr() ? '今日 ' : d === addDays(todayStr(), 1) ? '明日 ' : d === addDays(todayStr(), 2) ? 'あさって ' : '';
   $('#qaBig').innerHTML = `<div class="d">${dt ? esc(rel + `${dt.getMonth() + 1}月${dt.getDate()}日(${'日月火水木金土'[dt.getDay()]})`) : ''}</div>`
-    + `<div class="t">${t ? esc(t + ' 〜 ' + ($('#qaTime').dataset.end || toHM(toMin(t) + 60))) : '終日'}</div><div class="n">${esc(n)}</div>${p ? `<div class="p">📍 ${esc(p)}</div>` : ''}`;
+    + `<div class="t">${t ? esc(t + ' 〜 ' + ($('#qaTime').dataset.end || toHM(toMin(t) + 60))) : '終日'}</div><div class="n">${qaCalNow() ? `<button type="button" class="badge ${calClass(qaCalNow().label)}" data-qacal>${esc(qaCalNow().label)}${qaOther() ? ' ⇄' : ''}</button> ` : ''}${esc(n)}</div>${p ? `<div class="p">📍 ${esc(p)}</div>` : ''}`;
 }
 async function qaRead() {
   const t = $('#qaText').value.trim(); if (!t) return;
@@ -4561,24 +4751,49 @@ async function qaRead() {
   $('#qaDate').value = r.day; $('#qaTime').value = r.time; $('#qaTime').dataset.end = r.end; $('#qaTitle').value = r.title; $('#qaPlace').value = r.place;
   if (!gcalCals.length) { try { gcalCals = await gcalCalendars(); } catch (e) {} }
   const cals = gcalCals.filter(c => c.canWrite);
-  const fam = cals.find(c => /ファミリー|家族|family/i.test(c.label)), own = cals.find(c => c.primary) || cals[0];
-  const want = /旅行|お出かけ|おでかけ|旅|家族|ファミリー/.test(t) ? (fam || own) : own;
+  const fam = cals.find(c => /ファミリー|家族|family/i.test(c.label)), own = cals.find(c => c.label === '個人') || cals.find(c => c.primary) || cals[0];
+  const mine = wantsMine(t), want = mine ? own : (fam || own);
   $('#qaCal').innerHTML = cals.map(c => `<option value="${esc(c.id)}"${c === want ? ' selected' : ''}>${esc(c.label)}</option>`).join('');
   $('#qaConfirm').hidden = false; qaShowBig();
-  qaMsg(cals.length ? '' : 'Google カレンダーにつながっていません。上の帯からつないでください');
+  qaMsg(!cals.length ? 'Google カレンダーにつながっていません。上の帯からつないでください' : !mine && !fam ? '「ファミリー」のカレンダーが見つからないので、個人に入れます' : '');
+  await qaFind();
+}
+// 場所を探して住所まで出す(アプリの確かめ画面と同じ travFindPlace)
+let qaPick = null, qaSeq = 0, qaFinding = null, qaRes = null;
+function qaFind() {
+  const seq = ++qaSeq, place = $('#qaPlace').value.trim(), q = place || $('#qaTitle').value.trim(), el = $('#qaWhere');
+  qaPick = null; qaRes = null;
+  if (!q) { el.hidden = true; return Promise.resolve(); }
+  el.hidden = false; el.textContent = '場所を探しています…';
+  return qaFinding = travFindPlace(q, { date: $('#qaDate').value, time: $('#qaTime').value, title: !place }).catch(() => null).then(r => {
+    if (seq !== qaSeq) return;
+    qaRes = r; if (r?.state === 'one') qaPick = r.list[0];
+    qaWhere();
+  });
+}
+function qaWhere() {
+  const r = qaRes, el = $('#qaWhere');
+  if (r?.skip) { el.hidden = true; return; }
+  el.innerHTML = (qaPick ? `<div>📍 <b>${esc(qaPick.name)}</b><small>${esc(qaPick.addr)}</small></div>` : `<div>${r?.list.length ? 'どこですか?(押して選ぶ)' : '場所が見つかりませんでした'}</div>`) +
+    (r?.list.length > 1 || !qaPick ? (r?.list || []).map((x, k) => `<button type="button" data-qapick="${k}" class="${x === qaPick ? 'on' : ''}"><b>${esc(x.name)}</b><small>${esc(candSub(x))}</small></button>`).join('') : '') +
+    `<a href="${esc(r?.url || mapSearchUrl($('#qaPlace').value || $('#qaTitle').value))}" target="_blank" rel="noopener">🔎 Google マップで探す</a>`;
 }
 async function qaSave() {
   const cal = $('#qaCal').value, day = $('#qaDate').value;
   if (!cal || !day) { qaMsg(!cal ? 'Google カレンダーにつながっていません。上の帯からつないでください' : '日にちを入れてください'); return; }
   const time = $('#qaTime').value, endT = time ? ($('#qaTime').dataset.end || toHM(Math.min(toMin(time) + 60, 23 * 60 + 59))) : '';
+  $('#qaSave').disabled = true;
+  if (qaFinding) await Promise.race([qaFinding, sleep(5000)]);   // 探している途中なら少し待つ(住所のないまま入れない)
   const place = $('#qaPlace').value.trim();
   const ev = { summary: $('#qaTitle').value.trim() || '予定', description: '(トラベラーで足した予定)' };
-  if (place) ev.location = place;
+  if (qaPick) {
+    ev.location = `${qaPick.name} ${qaPick.addr || ''}`.trim();
+    ev.extendedProperties = { private: { lat: String(qaPick.lat), lng: String(qaPick.lng), exact: '' } };
+  } else if (place) ev.location = place;
   if (time) {
     ev.start = { dateTime: `${day}T${time}:00+09:00`, timeZone: 'Asia/Tokyo' }; ev.end = { dateTime: `${day}T${endT}:00+09:00`, timeZone: 'Asia/Tokyo' };
     ev.reminders = { useDefault: false, overrides: [{ method: 'popup', minutes: 120 }] };   // 事前の知らせは2時間前(2026-12-04 Taku)
   } else { ev.start = { date: day }; ev.end = { date: addDays(day, 1) }; }
-  $('#qaSave').disabled = true;
   try {
     await gapi(`calendars/${encodeURIComponent(cal)}/events`, { method: 'POST', body: JSON.stringify(ev) });
     qaClose(); toast(`入れました: ${ev.summary}`);
@@ -4622,6 +4837,10 @@ function setupQuickAdd() {
   $('#qaRead').addEventListener('click', qaRead);
   $('#qaText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); qaRead(); } });
   $('#qaSave').addEventListener('click', qaSave);
+  $('#qaWhere').addEventListener('click', e => { const b = e.target.closest('[data-qapick]'); if (b && qaRes) { qaPick = qaRes.list[+b.dataset.qapick]; qaWhere(); } });
+  $('#qaPlace').addEventListener('change', qaFind);
+  $('#qaBig').addEventListener('click', e => { if (!e.target.closest('[data-qacal]')) return; const o = qaOther(); if (o) { $('#qaCal').value = o; qaShowBig(); } });
+  $('#qaCal').addEventListener('change', qaShowBig);
   $('#qaClose').addEventListener('click', qaClose);
   $('#qaSheet').addEventListener('click', e => { if (e.target.id === 'qaSheet') qaClose(); });
   ['#qaTitle', '#qaPlace', '#qaDate'].forEach(k => $(k).addEventListener('input', qaShowBig));
@@ -4905,7 +5124,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-19-cardhead';
+const BUILD = '2026-12-23-voice-place';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

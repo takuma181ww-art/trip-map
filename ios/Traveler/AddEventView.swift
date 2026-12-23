@@ -23,6 +23,13 @@ struct AddEventView: View {
     @State private var selDay = JP.cal.startOfDay(for: Date())
     @State private var panel: AddCalendarPanel.PanelSize = .half
     @State private var panelBeforeTyping: AddCalendarPanel.PanelSize?
+    // 場所さがし(2026-12-23)
+    @State private var finding = false
+    @State private var answer: PlaceAnswer?
+    @State private var picked: FoundPlace?
+    @State private var findTask: Task<Void, Never>?
+    @State private var searched = ""
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
@@ -58,7 +65,7 @@ struct AddEventView: View {
                 if let d = draft {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { save(d) } label: { Text("入れる").font(.title3.bold()) }
-                            .buttonStyle(.borderedProminent).tint(.red)
+                            .buttonStyle(.borderedProminent).tint(.red).disabled(saving)
                             .accessibilityIdentifier("saveTop")
                     }
                 }
@@ -95,6 +102,11 @@ struct AddEventView: View {
         .onChange(of: draft?.start) { _, s in
             if let s, !JP.cal.isDate(s, inSameDayAs: selDay) { selDay = JP.cal.startOfDay(for: s) }
         }
+        // 「直す」で場所や名前を変えたら、少し待って探し直す
+        .onChange(of: searchKey) { _, k in
+            guard draft != nil, !reading, k != searched else { return }
+            findPlace(wait: 0.9)
+        }
         // 打っている間はカレンダーを小さく(キーボードで上が狭くなるため)、終わったら元の大きさへ
         .onChange(of: focused) { _, f in
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -102,7 +114,7 @@ struct AddEventView: View {
                 else if let p = panelBeforeTyping { panel = p; panelBeforeTyping = nil }
             }
         }
-        .onDisappear { speech.stop() }
+        .onDisappear { speech.stop(); findTask?.cancel() }
     }
 
     private var inputSection: some View {
@@ -180,10 +192,9 @@ struct AddEventView: View {
                         }
                     }
                 }
+                calendarBadge
                 Text(binding.wrappedValue.title).font(.largeTitle.weight(.semibold))
-                if !binding.wrappedValue.location.isEmpty {
-                    Label(binding.wrappedValue.location, systemImage: "mappin.and.ellipse").font(.title2)
-                }
+                placeSection(binding.wrappedValue)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -225,7 +236,104 @@ struct AddEventView: View {
             } label: {
                 Text("この内容で入れる").font(.title.bold()).frame(maxWidth: .infinity, minHeight: 56)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).disabled(saving)
+        }
+    }
+
+    // MARK: - 入れ先の札(タップで 個人 ⇔ ファミリー)
+
+    private var isFamily: Bool { !calendarID.isEmpty && calendarID == store.familyCalendar?.calendarIdentifier }
+
+    @ViewBuilder
+    private var calendarBadge: some View {
+        let own = store.ownCalendar, fam = store.familyCalendar
+        let name = isFamily ? "ファミリー" : calendarID == own?.calendarIdentifier ? "個人" : store.calendar(id: calendarID)?.title ?? "カレンダー"
+        let next = isFamily ? own : fam
+        Button {
+            if let next { calendarID = next.calendarIdentifier }
+        } label: {
+            HStack(spacing: 6) {
+                Text(name)
+                if next != nil { Image(systemName: "arrow.left.arrow.right") }
+            }
+            .font(.title3.bold()).foregroundStyle(.white)
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .background(isFamily ? Color(red: 0.18, green: 0.62, blue: 0.27) : Color(red: 0.10, green: 0.45, blue: 0.91), in: Capsule())
+        }
+        .buttonStyle(.plain).disabled(next == nil)
+        .accessibilityIdentifier("calBadge")
+        .accessibilityHint("押すと個人とファミリーが切り替わります")
+        if fam == nil {
+            Text("「ファミリー」がこの iPhone にないので、個人に入れます(直し方は下)")
+                .font(.headline).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - 場所(正式な名前・住所・候補)
+
+    private var searchKey: String { draft.map { $0.location.isEmpty ? "t:" + $0.title : "p:" + $0.location } ?? "" }
+    private func query(_ d: Draft) -> String { d.location.isEmpty ? d.title : d.location }
+
+    @ViewBuilder
+    private func placeSection(_ d: Draft) -> some View {
+        if let p = picked {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.title2.bold())
+                    Text(p.addr).font(.title3).foregroundStyle(.secondary).accessibilityIdentifier("placeAddr")
+                }
+            } icon: { Image(systemName: "mappin.and.ellipse").font(.title2) }
+        } else if !d.location.isEmpty {
+            Label(d.location, systemImage: "mappin.and.ellipse").font(.title2)
+        }
+        if finding {
+            HStack { ProgressView(); Text("場所を探しています…").font(.title3) }
+        } else if answer?.skipped != true {
+            let list = answer?.list ?? []
+            if picked == nil {
+                Text(!list.isEmpty ? "どこですか?(押して選ぶ)" : answer == nil ? "場所を探せませんでした(電波を確かめてください)" : "場所が見つかりませんでした")
+                    .font(.headline).foregroundStyle(.orange).accessibilityIdentifier("placeState")
+            }
+            if picked == nil || list.count > 1 {
+                ForEach(Array(list.enumerated()), id: \.offset) { _, p in
+                    Button { picked = p } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).font(.headline).foregroundStyle(Color.primary)
+                                Text([p.addr, p.km.map { String(format: "%.1fkm", $0) } ?? ""].filter { !$0.isEmpty }.joined(separator: "・"))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if p == picked { Image(systemName: "checkmark.circle.fill") }
+                        }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 12))
+                }
+            }
+            if picked == nil {
+                Button { UIApplication.shared.open(PlaceFinder.mapURL(query(d))) } label: {
+                    Label("Google マップで探す", systemImage: "magnifyingglass").font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private func findPlace(wait: Double = 0) {
+        findTask?.cancel()
+        picked = nil; answer = nil
+        guard let d = draft else { finding = false; return }
+        searched = searchKey; finding = true
+        findTask = Task {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if Task.isCancelled { return }
+            let a = await PlaceFinder.find(query(d), day: d.start, fromTitle: d.location.isEmpty)
+            if Task.isCancelled { return }
+            answer = a
+            if a?.state == .one { picked = a?.list.first }
+            finding = false
         }
     }
 
@@ -251,12 +359,13 @@ struct AddEventView: View {
             }
             draft = out
             usedAI = ai
-            // 「ランチの後」で基準にした予定があれば、その予定と同じカレンダー(書けるものだけ)
-            if let id = g.calendarID, store.writableCalendars.contains(where: { $0.calendarIdentifier == id }) {
+            // 「ランチの後」で基準にした予定があれば、その予定と同じカレンダー(書けるものだけ)。「個人」などと言った時は言った通りに
+            if !EventParser.wantsMine(t), let id = g.calendarID, store.writableCalendars.contains(where: { $0.calendarIdentifier == id }) {
                 calendarID = id
             } else {
                 calendarID = pickCalendar(for: t)?.calendarIdentifier ?? store.writableCalendars.first?.calendarIdentifier ?? ""
             }
+            findPlace()
             reading = false
             #if DEBUG
             // 試し用(シミュレータだけ・押す道具の代わり): `-debugAutoSave 1` で、読み取ったら2秒後にそのまま入れる
@@ -268,13 +377,25 @@ struct AddEventView: View {
         }
     }
 
-    /// 旅行・お出かけはファミリー、ほかは自分のカレンダー(2026-12-03 Taku)
+    /// 基本はファミリー。「個人」「自分」「僕だけ」などと言った時だけ個人(2026-12-23 Taku。前は旅行・お出かけだけファミリー)
     private func pickCalendar(for text: String) -> EKCalendar? {
-        let family = ["旅行", "お出かけ", "おでかけ", "旅", "家族", "ファミリー"].contains { text.contains($0) }
-        return (family ? store.familyCalendar : nil) ?? store.ownCalendar
+        (EventParser.wantsMine(text) ? nil : store.familyCalendar) ?? store.ownCalendar
     }
 
+    /// 場所を探している途中なら少し待ってから入れる(住所のないまま入れない。長くても6秒)
     private func save(_ d: Draft) {
+        guard !saving else { return }
+        saving = true
+        Task {
+            for _ in 0..<30 where finding { try? await Task.sleep(for: .milliseconds(200)) }
+            var x = draft ?? d
+            if let p = picked { x.location = p.location; x.pin = (p.lat, p.lng) }
+            saveNow(x)
+            saving = false
+        }
+    }
+
+    private func saveNow(_ d: Draft) {
         guard let cal = store.calendar(id: calendarID) ?? store.ownCalendar else {
             error = "入れるカレンダーが見つかりません"
             return

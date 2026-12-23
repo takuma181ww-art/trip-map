@@ -96,5 +96,25 @@ for c in cases {
     let line = "\(o.allDay ? "終日" : JP.time.string(from: o.start) + "〜" + JP.time.string(from: o.end)) 「\(o.title)」 場所「\(o.location)」 \(g.calendarID ?? "-") \(g.why ?? "")"
     if bad.isEmpty { print("OK  \(c.text) → \(line)") } else { ng += 1; print("NG  \(c.text) → \(line)  ← \(bad.joined(separator: "・"))") }
 }
-print(ng == 0 ? "全部 OK(\(cases.count) 件)" : "NG \(ng) 件")
+// 入れ先: 何も言わなければファミリー、「個人」などと言った時だけ個人(2026-12-23 Taku)。言い方は名前に残さない
+let mine: [(String, Bool, String, String)] = [
+    ("12月26日 日本橋三越 11時", false, "日本橋三越", ""),
+    ("エア東京 13時", false, "エア東京", ""),
+    ("個人で 12月26日 歯医者 15時", true, "歯医者", ""),
+    ("個人で歯医者 明日15時", true, "歯医者", ""),
+    ("個人 明日 歯医者 15時", true, "歯医者", ""),
+    ("明日15時 歯医者 たまプラーザ 個人のカレンダーに入れて", true, "歯医者", "たまプラーザ"),
+    ("自分のカレンダーに 明日 散髪 10時", true, "散髪", ""),
+    ("僕だけ 明日 散髪 10時", true, "散髪", ""),
+    ("明日 個人面談 10時", false, "個人面談", ""),
+    ("ファミリーに 明日 自分の荷物 10時", false, "自分の荷物", ""),
+    ("明日 旅行 10時", false, "旅行", ""),
+]
+for (t, want, title, place) in mine {
+    let d = EventParser.parse(t, now: now), m = EventParser.wantsMine(t)
+    let ok = m == want && d.title == title && d.location == place
+    if !ok { ng += 1 }
+    print("\(ok ? "OK " : "NG ") 入れ先 \(t) → \(m ? "個人" : "ファミリー") 「\(d.title)」 場所「\(d.location)」")
+}
+print(ng == 0 ? "全部 OK(\(cases.count + mine.count) 件)" : "NG \(ng) 件")
 exit(ng == 0 ? 0 : 1)
