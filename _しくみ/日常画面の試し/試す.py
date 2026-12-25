@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""日常の新しい画面の試し(2026-12-25)。見本のカレンダーを自分で配り(空いている番号)、部分1〜8 × 幅393・430 を並べて動かす。
+"""日常の新しい画面の試し(2026-12-25)。見本のカレンダーを自分で配り(空いている番号)、部分1〜11 × 幅393・430 を並べて動かす。
 使い方: python3 -I 試す.py [部分…]。NG が1つでもあれば終わりの番号が1。NG の行と最後の数だけ出す(--全部 で全部の行)。node か Chrome がない Mac では飛ばす"""
 import os, pathlib, shutil, socket, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +7,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 node = shutil.which("node") or "/opt/homebrew/bin/node"
 if not pathlib.Path(node).exists() or not pathlib.Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").exists():
     print("日常画面の試し: 飛ばした(Chrome か node がない)"); sys.exit(0)
-bubun = [a for a in sys.argv[1:] if a.isdigit()] or list("12345678"); zenbu = "--全部" in sys.argv
+bubun = [a for a in sys.argv[1:] if a.isdigit()] or [str(n) for n in range(1, 12)]; zenbu = "--全部" in sys.argv
 with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
 srv = subprocess.Popen([sys.executable, "-I", str(HERE / "配る.py"), str(port)])
 base = f"http://127.0.0.1:{port}/"

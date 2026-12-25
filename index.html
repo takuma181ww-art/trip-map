@@ -604,6 +604,21 @@
   #month .m-lg i { width: 22px; height: 22px; border-radius: 6px; flex: none; }
   #month .m-lg b { font-variant-numeric: tabular-nums; color: var(--sub); font-weight: 400; }
   #month .m-lg[aria-pressed=false] { opacity: .4; text-decoration: line-through; }
+  /* 出す予定の切りかえ(個人・ファミリー。月と旅行。日常の #njKiri と同じ形。2026-12-25) */
+  .kiri { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; flex: none; } .kiri[hidden], .kiri [hidden] { display: none; } .kiri .t { font-size: 12px; color: var(--sub); white-space: nowrap; }
+  .kiri button { --k: #1a73e8; flex: 1 1 0; min-width: 0; height: 38px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 2px solid var(--k); border-radius: 19px; padding: 0 10px; background: var(--k); color: #fff; font: 700 14px/1 -apple-system, "Hiragino Sans", sans-serif; white-space: nowrap; cursor: pointer; } .kiri button.fam { --k: #2f9e44; }
+  .kiri button i { flex: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; color: var(--k); font: 800 12px/16px sans-serif; text-align: center; } .kiri button small { font-size: 13px; font-variant-numeric: tabular-nums; opacity: .9; }
+  .kiri button[aria-pressed=false] { background: none; border-style: dashed; color: var(--sub); } .kiri button[aria-pressed=false] i { background: none; box-shadow: inset 0 0 0 2px var(--k); }
+  .kiri .off { flex: 1 0 100%; padding-top: 5px; font-size: 13px; line-height: 1.4; color: var(--sub); }
+  #mKiri { margin: 0 0 12px; }
+  #tpKiri { padding: 6px 16px 0; }
+  /* ボタンの44px と、足した時の行の分は、カードでなく地図の側からもらう(カードをつぶさない) */
+  #map:has(~ #panel > #tpKiri:not([hidden])) { flex-basis: calc(50% - 44px); } #panel:has(> #tpKiri:not([hidden])) { flex-basis: calc(50% + 44px); }
+  body.tripcal #map { flex-basis: 27% !important; } body.tripcal #panel { flex-basis: 73% !important; }
+  /* 旅行の日に足したカレンダーの予定(見せるだけの細い行。旅行のカードとは別) */
+  #tpRows { flex: none; margin: 6px 16px 0; max-height: 134px; overflow-y: auto; overscroll-behavior: contain; }   /* 4件目が半分のぞく = 続きがあると分かる */ #tpRows[hidden] { display: none; }
+  #tpRows a { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 4px; border-top: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 14px; } #tpRows a:first-child { border-top: 0; }
+  #tpRows .tm { flex: none; min-width: 42px; font-weight: 700; font-variant-numeric: tabular-nums; } #tpRows .nm { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } #tpRows .at { flex: none; font-size: 12px; color: var(--sub); } #tpRows .badge { flex: none; }
   #month .m-main { display: grid; gap: 18px; }
   @media (min-width: 1040px) { #month .m-main { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; } #month .m-panel { position: sticky; top: 12px; } }
   #month .m-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 2px solid var(--ink); border-radius: 14px; overflow: hidden; background: var(--line); gap: 1px; }
@@ -652,7 +667,7 @@
   #month [hidden] { display: none !important; }
   /* アプリの入れる画面の下に埋めこむ月(?embed=add。2026-12-11 Taku「カレンダーページのカレンダーを出して」)。
      見出しの月送りとマス・選んだ日の予定だけ。これから入れる予定は赤い札(＋)で出す */
-  html.embed header, html.embed #month .m-ctrls, html.embed #month .m-add, html.embed #month .m-legend, html.embed #month .m-note, html.embed #month .m-go, html.embed #month .m-bar { display: none !important; }
+  html.embed header, html.embed #month .m-ctrls, html.embed #month .m-add, html.embed #month .kiri, html.embed #month .m-legend, html.embed #month .m-note, html.embed #month .m-go, html.embed #month .m-bar { display: none !important; }
   html.embed body { padding-top: 0 !important; }
   html.embed #month .m-wrap { padding: 4px 8px calc(env(safe-area-inset-bottom) + 24px) !important; }
   html.embed #month .m-top { margin: 0 0 6px !important; }
@@ -759,6 +774,7 @@
     </div>
     <button type="button" class="m-add" id="mAdd" aria-label="予定を入れる(話す・打つ)">＋ 予定を入れる <span aria-hidden="true">🎤</span></button>
     <button type="button" class="m-bar" id="mBar" hidden></button>
+    <div class="kiri" id="mKiri" role="group" aria-label="月に出すカレンダー" hidden></div>
     <div class="m-legend" id="mLegend" aria-label="色で絞る"></div>
     <div class="m-main" id="mMonthView">
       <div class="m-grid" id="mGrid"></div>
@@ -812,7 +828,9 @@
     <button type="submit">探す</button>
     <button type="button" id="stockBtn" hidden aria-label="ストック(トラベルリスト)から足す">ストック</button>
   </form>
+  <div class="kiri" id="tpKiri" role="group" aria-label="旅行の日に足すカレンダー" hidden></div>
   <button id="gcalBar" type="button" hidden></button>
+  <div id="tpRows" aria-label="この日のカレンダーの予定" hidden></div>
   <div id="dots" aria-hidden="true"></div>
   <div id="cards" role="list"></div>
 </div>
@@ -1514,6 +1532,7 @@ function cardOrder() {
 function renderCards() {
   renderCardsIn();
   window.NJ?.after();   // 新しい画面の時だけ、カードを縦の行に包む
+  if (!DAILY) tripCalDraw();   // 時刻をずらした時に「どの番号のあと」を合わせる
 }
 function renderCardsIn() {
   if (!items.length && DAILY) {
@@ -2299,6 +2318,20 @@ function calBadgeHtml(it, i) {
   if (!it.gcal) return '';
   const to = swapName(it), cls = `badge ${calClass(it.cal)}`;
   return to ? `<button type="button" class="${cls}" data-calswap="${i}" aria-label="${esc(it.cal)}のカレンダー。押すと${to}へ移す">${esc(it.cal)} ⇄</button> ` : `<span class="${cls}">${esc(it.cal)}</span> `;
+}
+// ---- 出す予定の切りかえボタン(個人・ファミリー。月と旅行の両方で使う。日常は nichijo/gamen.js。2026-12-25) ----
+const KIRI_CALS = ['個人', 'ファミリー'];
+const kiriHtml = t => `<span class="t">${t}</span>${KIRI_CALS.map(c => `<button type="button" class="${calClass(c)}" data-c="${c}"></button>`).join('')}<div class="off" role="status" hidden></div>`;
+// on = 出しているか・n = 件数(まだ読んでいない時は null)・note = 下の1行
+function kiriDraw(box, on, n, note) {
+  box.querySelectorAll('button').forEach(b => {
+    const c = b.dataset.c, o = on(c), k = n(c);
+    b.setAttribute('aria-pressed', o);
+    b.innerHTML = `<i aria-hidden="true">${o ? '✓' : ''}</i>${c}${k == null ? '' : ` <small>${k}</small>`}`;
+    b.setAttribute('aria-label', `${c}の予定${k == null ? '' : ` ${k}件`}。${o ? '出しています' : '外しています'}`);
+  });
+  const el = box.querySelector('.off');
+  el.hidden = !note; el.textContent = note;
 }
 async function swapCal(i) {
   const it = items[i], to = swapName(it), dst = gcalCals.find(c => c.label === to && c.canWrite);
@@ -4590,7 +4623,7 @@ function mPlacesRead() {
   for (const [k, list] of Object.entries(all)) {
     if (!k.startsWith(ym) || !Array.isArray(list)) continue;
     for (const x of list) {
-      if (!x || !x.name || x.gcal || mData.ev.some(ev => ev.t === x.name && k >= ev.d && k <= (ev.e || ev.d))) continue;
+      if (!x || !x.name || x.gcal || mData.ev.some(ev => !mCalHid(ev) && ev.t === x.name && k >= ev.d && k <= (ev.e || ev.d))) continue;
       out.push({ d: k, t: x.name, s: mShort(x.name), tm: x.time || '', k: 'place', lab: '行きたい場所', bg: 'var(--sub)', place: 1 });
     }
   }
@@ -4611,11 +4644,16 @@ function mLinks(k) {
   return (mKind === 'trip' ? [...trips, daily] : [daily, ...trips]).join('');
 }
 const mOn = ev => !mOff.has(ev.k);
+// 個人・ファミリーの切りかえ: mCalOff = 外している方の名前(開いている間だけ。次に開いた時は両方オン)。分ける元はカレンダーの札 cl(色の組 k は予定の色や種類で変わるので使わない)
+// 行きたい場所・ほかのカレンダーは cl が違うので、いつも出る
+let mCalOff = '';
+const mKiriOn = () => mKind === 'daily' && !EMBED;
+const mCalHid = ev => !!mCalOff && mKiriOn() && ev.cl === mCalOff;
 const mStart = (ev, k) => ev.d < k ? '00:00' : (ev.tm || '');
 // これから入れる予定(埋めこみの時にアプリから渡る。赤い札)
 let mDraft = null;
 const mDraftEv = () => mDraft && mDraft.d ? [{ d: mDraft.d, t: mDraft.t || '新しい予定', s: '＋' + mShort(mDraft.t || '新しい予定'), tm: mDraft.tm || '', te: mDraft.te || '', all: !mDraft.tm, k: 'draft', lab: 'これから入れる', bg: '#d93025', fg: '#fff', draft: 1, p: (mDraft.p ? mDraft.p + '・' : '') + 'これから入れる' }] : [];
-const mEvOn = k => (mKind === 'trip' ? mTripEv(k) : [...mData.ev, ...mPlaces, ...mDraftEv()]).filter(ev => mOn(ev) && k >= ev.d && k <= (ev.e || ev.d)).sort((a, b) => mKind === 'trip' ? 0 : (b.all || 0) - (a.all || 0) || mStart(a, k).localeCompare(mStart(b, k)));   // 旅行は行く順のまま
+const mEvOn = k => (mKind === 'trip' ? mTripEv(k) : [...mData.ev, ...mPlaces, ...mDraftEv()]).filter(ev => mOn(ev) && !mCalHid(ev) && k >= ev.d && k <= (ev.e || ev.d)).sort((a, b) => mKind === 'trip' ? 0 : (b.all || 0) - (a.all || 0) || mStart(a, k).localeCompare(mStart(b, k)));   // 旅行は行く順のまま
 const mLabel = k => `${+k.slice(5, 7)}月${+k.slice(8)}日<span class="w">(${WEEK[mDow(k)]})</span>`;
 const mCls = k => { const w = mDow(k); return (w === 0 ? 'su' : w === 6 ? 'sa' : '') + (mData.hol[k]?.red ? ' hol' : ''); };
 function mTimeOf(ev, k) {
@@ -4662,7 +4700,10 @@ function monthRender() {
   }
   // 色のボタン(押すとその色の予定を出し入れ)
   const groups = {};
-  let src = [...mData.ev, ...mPlaces].filter(inMonth);
+  let src = [...mData.ev, ...mPlaces].filter(ev => inMonth(ev) && !mCalHid(ev));
+  const nCal = c => mData.ev.filter(ev => ev.cl === c && inMonth(ev)).length;
+  $('#mKiri').hidden = !mKiriOn() || !mData.at;   // まだ1度も読んでいない時は、分ける予定がない
+  kiriDraw($('#mKiri'), c => c !== mCalOff, nCal, mCalOff ? `${mCalOff}の予定${nCal(mCalOff)}件を外しています` : '');
   if (mKind === 'trip') { src = []; const keep = mOff; mOff = new Set(); for (let d = 1; d <= days; d++) src.push(...mTripEv(mKey(mY, mM, d))); mOff = keep; }
   src.forEach(ev => { (groups[ev.k] = groups[ev.k] || { n: 0, ev }).n++; });
   $('#mLegend').innerHTML = Object.entries(groups).sort((a, b) => b[1].n - a[1].n).map(([k, g]) =>
@@ -4917,6 +4958,12 @@ function setupMonth() {
     if (EMBED) { if (IN_APP) appAsk({ path: 'pickDay', method: 'POST', body: JSON.stringify({ day: mSel }) }).catch(() => {}); return; }
     if (window.innerWidth < 1040) $('#mPanel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   });
+  $('#mKiri').innerHTML = kiriHtml('出す予定');
+  $('#mKiri').addEventListener('click', e => {
+    const c = e.target.closest('button')?.dataset.c; if (!c) return;
+    mCalOff = mCalOff === c ? '' : c;   // 外れていれば戻す・出ていれば外す・最後の1つならもう片方へ
+    monthRender();
+  });
   $('#mLegend').addEventListener('click', e => {
     const b = e.target.closest('.m-lg'); if (!b) return;
     const k = b.dataset.k; mOff.has(k) ? mOff.delete(k) : mOff.add(k);
@@ -4981,6 +5028,73 @@ function setupModeTabs() {
   }, { passive: true });
 }
 
+// ---- 旅行の日に、カレンダーの予定を足して見せる(2026-12-25) ----
+// 旅行の行き先はいつも全部出したまま。［個人］［ファミリー］を押した時だけ、その日の予定を細い行で足す(見せるだけ)。
+// items・地図・経路・番号・「行けた」には入れない。選び方は開いている間だけ覚える(日を変えるとページを読み直すので sessionStorage)
+const TRIPCAL_KEY = 'trip-cal-on';
+const tc = { on: new Set(), ev: null, at: 0, state: '', busy: false, wide: false };
+const tripUrl = () => `?trip=${encodeURIComponent(trip.id)}&day=${encodeURIComponent(DAY)}`;
+// 読むだけ。説明欄は取らない(予約番号などが入っているため)。gcalDay は「行けた」を書いたり場所を探したりするので使わない
+async function tripCalRead(date) {
+  const cals = (await gcalCalendars()).filter(c => KIRI_CALS.includes(c.label));
+  const q = new URLSearchParams({ timeMin: date + 'T00:00:00+09:00', timeMax: addDays(date, 1) + 'T00:00:00+09:00', singleEvents: 'true', orderBy: 'startTime', maxResults: '100', fields: 'items(id,status,summary,start,end)' });
+  const lists = await Promise.all(cals.map(c => gapi(`calendars/${encodeURIComponent(c.id)}/events?${q}`).then(r => (r.items || []).map(e => ({ c, e })))));
+  return lists.flat().filter(({ e }) => e.status !== 'cancelled' && (e.start?.dateTime || (e.start?.date <= date && date < (e.end?.date || addDays(e.start.date, 1))))).map(({ c, e }) => {
+    const before = e.start.dateTime && jstDate(e.start.dateTime) < date;   // 前の日から続く予定は、時刻でなく「続き」と出す
+    return { cl: c.label, name: e.summary || '(名前なし)', tm: e.start.dateTime && !before ? jstHM(e.start.dateTime) : '', lab: before ? '続き' : e.start.date ? '終日' : '' };
+  }).sort((a, b) => a.tm.localeCompare(b.tm));
+}
+const tcName = s => String(s || '').normalize('NFKC').replace(/\s+/g, '');
+// 旅行に同じ名前・同じ時刻の行き先があるもの(時刻をずらしていても、元の時刻で見る)は二重に出さない
+const tcDup = ev => items.some(it => tcName(it.name) === tcName(ev.name) && [it.time || '', it.t0 || ''].includes(ev.tm));
+// 旅行のどこに入るか(時刻の順で、どの番号のあとか)
+function tcAt(ev) {
+  const l = items.filter(it => it.no && it.time), k = l.filter(it => it.time <= ev.tm);
+  return !ev.tm || !l.length ? '' : k.length ? `${CIRCLED[k[k.length - 1].no] || k[k.length - 1].no}のあと` : `${CIRCLED[l[0].no] || l[0].no}の前`;
+}
+function tripCalDraw() {
+  if (DAILY || !data || $('#tpKiri').hidden) return;
+  const all = (tc.ev || []).filter(ev => !tcDup(ev)), list = all.filter(ev => tc.on.has(ev.cl)), got = tc.on.size && tc.state === 'on';
+  const none = KIRI_CALS.filter(c => tc.on.has(c) && !all.some(ev => ev.cl === c));
+  kiriDraw($('#tpKiri'), c => tc.on.has(c), c => tc.ev ? all.filter(ev => ev.cl === c).length : null,
+    !tc.on.size ? '' : tc.state === 'reading' ? 'カレンダーを読んでいます…' : tc.state === 'off' ? 'カレンダーとつなぐと、この日の予定が出ます' : got && none.length ? `この日に足す${none.join('・')}の予定はありません` : '');
+  $('#tpRows').hidden = !got || !list.length;
+  $('#tpRows').innerHTML = got ? list.map(ev => `<a href="${esc(dailyHref(data.date))}" data-cl="${esc(ev.cl)}"><span class="tm">${esc(ev.tm || ev.lab)}</span><span class="badge ${calClass(ev.cl)}">${esc(ev.cl)}</span><span class="nm">${esc(ev.name)}</span><span class="at">${tcAt(ev)}</span></a>`).join('') : '';
+  if (document.body.classList.toggle('tripcal', !!tc.on.size) !== tc.wide) { tc.wide = !!tc.on.size; map?.invalidateSize({ animate: false }); }
+  const bar = $('#gcalBar'), ng = tc.on.size && (tc.state === 'off' || tc.state === 'ng');
+  bar.hidden = !ng;
+  if (!ng) return;
+  bar.innerHTML = tc.state === 'ng' ? '⚠️ カレンダーを読めませんでした <small>(タップでもう一度読む)</small>' : IN_APP && APP_G_READY && !GDIRECT ? '📅 Google カレンダーとつなぐ <small>(個人・ファミリーの予定が出ます)</small>' : gcalBarHtml('off');
+  bar.onclick = tc.state === 'ng' ? tripCalLoad : () => {
+    // つないだあと、今見ている旅行のこの日へ戻る
+    store('sessionStorage', 'trip-pick', trip.id + '|' + DAY); history.replaceState(null, '', tripUrl());
+    gcalConnect(false);
+  };
+}
+async function tripCalLoad() {
+  if (tc.busy) return;
+  tc.busy = true; tc.state = 'reading'; tripCalDraw();
+  try {
+    if (IN_APP) await appGFirst;
+    if (!gcalToken()) throw Object.assign(new Error('auth'), { auth: true });
+    tc.ev = await tripCalRead(data.date); tc.at = Date.now(); tc.state = 'on';
+  } catch (e) { tc.ev = null; tc.state = e.auth ? 'off' : 'ng'; }
+  tc.busy = false; tripCalDraw();
+}
+function setupTripCal() {
+  const box = $('#tpKiri');
+  box.innerHTML = kiriHtml('足す予定'); box.hidden = false;
+  tc.on = new Set((store('sessionStorage', TRIPCAL_KEY) || '').split(',').filter(c => KIRI_CALS.includes(c)));
+  box.addEventListener('click', e => {
+    const c = e.target.closest('button')?.dataset.c; if (!c) return;
+    tc.on.has(c) ? tc.on.delete(c) : tc.on.add(c);
+    store('sessionStorage', TRIPCAL_KEY, [...tc.on].join(','));
+    if (tc.on.size && (tc.state !== 'on' || Date.now() - tc.at > 10 * 60000)) tripCalLoad(); else tripCalDraw();
+  });
+  $('#tpRows').addEventListener('click', e => { if (e.target.closest('a')) store('localStorage', MODE_KEY, 'daily'); });
+  if (tc.on.size) tripCalLoad(); else tripCalDraw();
+}
+
 // 旅行の画面の読みこみ(旅行を選び、その日の予定を items に入れる)。出せない時は false
 async function setupTrip() {
   trip = pickTrip(trips);
@@ -5016,6 +5130,7 @@ async function setupTrip() {
   prepTT(items);
   if (isTripDay()) { loadOffsets(); applyOffsets(); }
   setupDailyAdd();   // 旅行の日にも、行きたい場所の入力枠を出す(2026-11-19 Taku)
+  setupTripCal();
   // ホーム画面に追加する時の名前になるので、短く「トラベラー」のまま(旅行の名前は左上に出る)
   document.title = 'トラベラー';
   $('#days').innerHTML = daysHtml(days);
@@ -5169,7 +5284,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-25-kirikae';
+const BUILD = '2026-12-25-tsukitabi';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

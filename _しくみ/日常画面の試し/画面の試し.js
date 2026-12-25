@@ -1,5 +1,5 @@
 // 日常の新しい画面を Chrome で本当に押して確かめる(2026-12-25)。カレンダーは見本(手元の写し)だけ。Google には1回も書かない
-// 動かし方: python3 _しくみ/日常画面の試し/試す.py(8つに分けて、幅393と430を並べて動かす)。1つだけ: BASE=http://127.0.0.1:9145/ node 画面の試し.js <1〜8> <幅>
+// 動かし方: python3 _しくみ/日常画面の試し/試す.py(11に分けて、幅393と430を並べて動かす)。1つだけ: BASE=http://127.0.0.1:9145/ node 画面の試し.js <1〜11> <幅>
 const C = require('./chrome.js'), BASE = process.env.BASE || 'http://127.0.0.1:9145/', BU = process.argv[2] || '1', W = +process.argv[3] || 393, H = W > 400 ? 932 : 852, J = JSON.stringify;
 let ng = 0, n = 0; const ok = (t, c, x) => { n++; if (!c) ng++; console.log(`${c ? 'OK' : 'NG'}  ${t}${!c && x !== undefined ? '  … ' + (typeof x === 'string' ? x : J(x)).slice(0, 500) : ''}`); };
 const DATA = `(() => { const g = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }; const t = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); return { t, plans: g('daily-plans') || {}, order: g('daily-order') || {}, view: g('daily-view') || {}, visits: g('trip-visits'), marks: g('stock-marks'), cal: g('mihon-cal')?.ev || {}, kaki: (window.__calWrites || []).map(w => w.method + ' ' + decodeURIComponent(w.path)), more: window.__moreta || [] }; })()`;
@@ -76,6 +76,55 @@ async function kiriNarabi(c) {
   return { ugoita: m.n.indexOf('自由が丘デパート') < m.n.indexOf('カフェ 古桑庵'), kiroku: ['g:f9', 'g:f1'].every(k => o.includes(k)), mae: z.n[z.n.indexOf(FA) - 1] === '二子玉川公園を散歩', zenbu: z.n.length === 10, hiraku: r.n.length === 10 && onaji(hima(r.n), hima(z.n)), o, m: m.n, z: z.n, r: r.n };
 }
 
+
+// ---- 月と旅行の、個人・ファミリーの切りかえ(2026-12-25) ----
+// 今月の月末に予定を置く。色を塗った個人の予定・種類(車)の色が付いた家族の予定・同じ「車」の個人の予定・2日続く家族の予定も入れる(色の組で分けると間違える形)
+const TE = [['個人', '見本の会議'], ['個人', '赤く塗った個人の予定'], ['個人', 'オイル交換(自分)'], ['ファミリー', '家族で外食'], ['ファミリー', '車検の引き取り'], ['ファミリー', '2日続く家族の予定'], ['ほか', '読むだけの行事'], ['ほか', '月に行きたい場所']];
+const teDe = k => TE.filter(x => x[0] === k).map(x => x[1]);
+const SEED = (d, L) => `(() => { const o = JSON.parse(localStorage.getItem('mihon-cal')); for (const [cal, id, s, a, b, x] of ${J(L)}) o.ev[cal + '@mihon'].push({ id, summary: s, status: 'confirmed', start: a.length > 10 ? { dateTime: a + ':00+09:00' } : { date: a }, end: b.length > 10 ? { dateTime: b + ':00+09:00' } : { date: b }, ...x }); localStorage.setItem('mihon-cal', JSON.stringify(o)); return 0; })()`;
+async function tukiShoki(c, q = '', nobasu = '') {
+  await shoki(c); const t = (await c.ev(DATA)).t, ym = t.slice(0, 7), D = ym + (t.slice(8) === '20' ? '-21' : '-20'), A = await c.ev(`addDays(${J(D)}, 1)`), B = await c.ev(`addDays(${J(D)}, 2)`);
+  // 今日と明日の見本は外し、決めた日だけにする(月末に動かしても件数が変わらないように)
+  await c.ev(`(() => { const o = JSON.parse(localStorage.getItem('mihon-cal')); for (const k in o.ev) o.ev[k] = []; localStorage.setItem('mihon-cal', JSON.stringify(o)); localStorage.setItem('daily-plans', JSON.stringify({ ${J(D)}: [{ id: 5, name: '月に行きたい場所', time: '', after: '', memo: '', lat: null, lng: null, country: 'jp' }] })); ${nobasu} return 0; })()`);
+  await c.ev(SEED(D, [['kojin', 'm1', '見本の会議', D + 'T10:00', D + 'T11:00', {}], ['kojin', 'm2', '赤く塗った個人の予定', A + 'T12:00', A + 'T13:00', { colorId: '11' }], ['kojin', 'm3', 'オイル交換(自分)', D + 'T13:00', D + 'T14:00', {}],
+    ['family', 'm4', '家族で外食', D + 'T18:00', D + 'T19:00', {}], ['family', 'm5', '車検の引き取り', A + 'T15:00', A + 'T16:00', {}], ['family', 'm6', '2日続く家族の予定', D, B, {}], ['yomu', 'm7', '読むだけの行事', A + 'T09:00', A + 'T10:00', {}]]));
+  await c.nav('index.html?mode=month&show=daily' + q); await c.until(`mState === 'on'`, 8000); await c.sleep(200); await c.ev(`mSize = '1'; mView = 'month'; mSel = ${J(D)}; monthRender(); 0`); return { D, A };
+}
+// マス・選んだ日・一覧・色のボタンに出ている予定を、画面の字から読む(D と A の2日)
+const TUKI = d => `(() => { const vis = e => !!e && getComputedStyle(e).display !== 'none' && e.offsetHeight > 0, na = ${J(TE.map(x => x[1]))}, keep = mSel;
+  const masu = {}, hi = {}; for (const k of ${J([d.D, d.A])}) { masu[k] = mEvOn(k).map(x => x.t); mSel = k; monthRender(); hi[k] = [...document.querySelectorAll('#mPanel .m-row .n')].map(x => x.textContent); }
+  mSel = keep; monthRender(); const w = document.querySelector('#mGrid'), chip = {}; for (const k of ${J([d.D, d.A])}) { const b = w.querySelector('[data-k="' + k + '"]'); chip[k] = { n: b.querySelectorAll('.m-chip').length + (+(b.querySelector('.m-more')?.textContent.replace(/\\D/g, '')) || 0), ji: b.innerText, lab: b.getAttribute('aria-label') }; }
+  const v0 = mView; mView = 'list'; monthRender(); const ichi = [...document.querySelectorAll('#mListView .m-row .n')].map(x => x.textContent); mView = v0; monthRender();
+  const b = [...document.querySelectorAll('#mKiri button')]; return { hi, chip, ichi, iro: [...document.querySelectorAll('#mLegend .m-lg')].map(x => [x.dataset.k, x.innerText.replace(/\\s+/g, ' ').trim()]), kiri: vis(document.querySelector('#mKiri')), on: b.filter(x => x.getAttribute('aria-pressed') === 'true').map(x => x.dataset.c), ji: b.map(x => x.innerText.replace(/\\s+/g, ' ').trim()), off: vis(document.querySelector('#mKiri .off')) ? document.querySelector('#mKiri .off').innerText : '' }; })()`;
+const mosu = async (c, k) => { await c.tap(`#mKiri [data-c="${k}"]`); await c.sleep(150); };
+// 出ているはずの予定(名前)と、マス・選んだ日・一覧・色のボタンの件数が全部合うか
+function tukiAu(s, d, hazu) {
+  const hiAll = [...new Set(Object.values(s.hi).flat())].sort(), want = [...hazu].sort(), iro = s.iro.reduce((a, x) => a + +/(\d+)件/.exec(x[1])[1], 0);
+  return { hi: onaji(hiAll, want), ichi: onaji([...new Set(s.ichi)].sort(), want), masu: [d.D, d.A].every(k => s.chip[k].n === s.hi[k].length && s.chip[k].lab.includes(`予定${s.hi[k].length}件`)), iro: iro === want.length };
+}
+const zen = x => Object.values(x).every(Boolean);
+async function tukiKiri(c) {   // 両方 → 個人だけ → ファミリーだけ → 両方。わざと壊した版(部分11)でも使う
+  const d = await tukiShoki(c), out = {}, KO = teDe('個人'), FA = teDe('ファミリー'), HO = teDe('ほか'); const go = async (k, h) => { const s = await c.ev(TUKI(d)); out[k] = { ...tukiAu(s, d, h), s }; delete out[k].s; out[k + 'S'] = s; };
+  await go('ryouhou', [...KO, ...FA, ...HO]); await mosu(c, 'ファミリー'); await go('kojin', [...KO, ...HO]); await mosu(c, '個人'); await go('family', [...FA, ...HO]); await mosu(c, '個人'); await go('modosu', [...KO, ...FA, ...HO]); return out;
+}
+// 旅行: 韓国の日に、カレンダーの予定を置く。2つ目は行き先と同じ名前・同じ時刻(二重に出さない)、3つ目は同じ名前で違う時刻(出す)
+const KAN = [['2026-10-30', 'day1', 13], ['2026-10-31', 'day2', 10], ['2026-11-01', 'day3', 11], ['2026-11-02', 'day4', 9]];
+const tabiMado = async (c, p, day) => { await c.nav(`${p}?trip=2026-11-korea&day=${day}`); await c.until(`document.querySelectorAll('#cards .card').length > 3 && active >= 0`, 15000); await c.sleep(250); };
+const tabiKesu = c => c.ev(`try { sessionStorage.removeItem('trip-cal-on'); } catch (e) {} 0`);   // 押したまま見本なしの画面(shoki の始め)を開くと、読みに行ってしまうので先に消す
+async function tabiShoki(c, day = 'day2') {
+  await tabiKesu(c); await shoki(c); const d = KAN[+day.slice(3) - 1][0];
+  await c.ev(SEED(d, [['kojin', 't1', '個人の電話', d + 'T12:00', d + 'T12:30', { description: '予約番号 9999' }], ['kojin', 't2', '光化門を観光', d + 'T10:30', d + 'T11:30', {}], ['kojin', 't3', '北村韓屋村を観光', d + 'T09:00', d + 'T09:30', { colorId: '11' }], ['family', 't4', '家族の記念日', d, '2026-11-03', {}], ['family', 't5', '車検の引き取り', d + 'T21:00', d + 'T22:00', {}], ['yomu', 't6', '読むだけの行事', d + 'T15:00', d + 'T16:00', {}]]));
+  await c.ev(`sessionStorage.removeItem('trip-cal-on'); 0`); await tabiMado(c, 'index.html', day);
+}
+// 旅行の行き先の側(カード・番号・地図の印と線・点・items)。押しても1つも変わらないはずの物
+const TABI = `(() => { const pins = [], sen = []; map.eachLayer(l => { if (l instanceof L.Polyline) sen.push(JSON.stringify([l.getLatLngs(), l.options.dashArray, l.options.color])); else if (l.options && l.options.title) pins.push(l.options.title); }); const cs = [...document.querySelectorAll('#cards .card')];
+  return { cards: cs.map(x => x.textContent.replace(/\\s+/g, ' ').trim()), mieru: cs.filter(x => x.offsetHeight > 0).length, pins, sen: sen.sort(), dots: document.querySelectorAll('#dots span').length, items: items.map(x => [x.no, x.time, x.name, x.type]), days: document.querySelector('#days').innerText, visits: localStorage.getItem('trip-visits'), extra: localStorage.getItem('trip-extra') }; })()`;
+const TASU = `(() => { const b = [...document.querySelectorAll('#tpKiri button')], o = document.querySelector('#tpKiri .off'), g = document.querySelector('#gcalBar'); return { on: b.filter(x => x.getAttribute('aria-pressed') === 'true').map(x => x.dataset.c), ji: b.map(x => x.innerText.replace(/\\s+/g, ' ').trim()), off: o.offsetHeight ? o.innerText : '', gyo: document.querySelector('#tpRows').offsetHeight ? [...document.querySelectorAll('#tpRows a')].map(a => a.innerText.replace(/\\s+/g, ' ').trim()) : [], obi: g.offsetHeight ? g.innerText : '' }; })()`;
+const tosu = async (c, k) => { await c.tap(`#tpKiri [data-c="${k}"]`); await c.until(`tc.state !== 'reading'`, 5000); await c.sleep(150); };
+async function tabiKiri(c) {   // わざと壊した版でも使う
+  await tabiShoki(c); const a = await c.ev(TABI); await tosu(c, '個人'); const k = await c.ev(TASU), b = await c.ev(TABI); await tosu(c, 'ファミリー'); const r = await c.ev(TASU), e = await c.ev(TABI); await tosu(c, '個人'); const f = await c.ev(TASU); await tosu(c, 'ファミリー'); const z = await c.ev(TASU), g = await c.ev(TABI);
+  return { k, r, f, z, tasita: k.gyo.length > 0, onaji: [b, e, g].every(x => onaji(a, x)), nokoru: [b, e].every(x => x.mieru === a.cards.length), kazu: a.cards.length };
+}
 const BUBUN = {
   async 1(c, T) {
     await T('開いた時', async () => {
@@ -289,12 +338,75 @@ const BUBUN = {
     await T('壊す(b) 番号を絞ったあとの並びで消す', async () => { const r = await kowasu({ 'gamen.js': [["askDelete(items.indexOf(byId(d.id)))", "askDelete(seen().indexOf(byId(d.id)))"]] }, kiriKesu); ok('消す点検が NG になる', !r.hitotsu && !r.zenbu, r); });
     await T('壊す(c) 並び替えで外した予定の順を捨てる', async () => { const r = await kowasu({ 'gamen.js': [["items.forEach((h, k) => { if (!hid(h)) return; let p", "items.forEach((h, k) => { return; let p"]] }, kiriNarabi); ok('並び替えの点検が NG になる(動いてはいる)', r.ugoita && !r.kiroku, r); });
   },
+  // 月の切りかえ
+  9: async (c, T) => {
+    await T('月: 両方・個人だけ・ファミリーだけ', async () => {
+      const o = await tukiKiri(c), s = o.ryouhouS; ok('はじめは両方オン・件数が出る', onaji(s.on, ['個人', 'ファミリー']) && s.ji[0] === '✓ 個人 3' && s.ji[1] === '✓ ファミリー 3' && !s.off, s.ji);
+      for (const [k, t] of [['ryouhou', '両方'], ['kojin', '個人だけ'], ['family', 'ファミリーだけ'], ['modosu', '両方に戻す']]) ok(`${t}: マス・選んだ日・一覧・色のボタンの件数が合う(色つき・種類の色・2日続く予定も)`, zen(o[k]), [o[k], o[k + 'S']]);
+      ok('外している件数を1行で出す', o.kojinS.off === 'ファミリーの予定3件を外しています' && o.familyS.off === '個人の予定3件を外しています' && !o.modosuS.off, [o.kojinS.off, o.familyS.off]); ok('最後の1つを押すと、もう片方に切りかわる', onaji(o.kojinS.on, ['個人']) && onaji(o.familyS.on, ['ファミリー']));
+    });
+    await T('月: 形と並び', async () => {
+      const d = await tukiShoki(c), k = await c.ev(`(() => { const r = q => document.querySelector(q).getBoundingClientRect(), b = [...document.querySelectorAll('#mKiri button')]; return { h: r('#mKiri').height, y: b.map(x => x.getBoundingClientRect().top), bh: r('#mKiri button').height, haba: b.every(x => x.scrollWidth <= x.clientWidth + 1), sw: document.documentElement.scrollWidth, ichi: r('#mKiri').top >= r('#mAdd').bottom && r('#mKiri').bottom <= r('#mLegend').top, iro: b.map(x => getComputedStyle(x).backgroundColor) }; })()`);
+      ok('赤い「予定を入れる」と色のボタンの間に1列・字が切れない', k.h <= 50 && k.bh === 38 && k.haba && k.ichi && k.sw <= W && k.y[0] === k.y[1], k); ok('色は日常のボタンと同じ', onaji(k.iro, ['rgb(26, 115, 232)', 'rgb(47, 158, 68)']), k.iro);
+      // マス・色のボタンの見た目は前のまま: 前の版と同じ予定で、字と大きさを比べる
+      const KATA = `(() => { const q = s => [...document.querySelectorAll(s)].map(x => { const r = x.getBoundingClientRect(), g = getComputedStyle(x); return [x.innerText, Math.round(r.width), Math.round(r.height), g.fontSize, g.backgroundColor, g.color]; }); return [q('#mGrid > *'), q('#mGrid .m-chip'), q('#mLegend .m-lg'), q('#mPanel'), q('#mAdd')]; })()`;
+      const ima = await c.ev(KATA); await c.nav('mae.html?mode=month&show=daily'); await c.until(`mState === 'on'`, 8000); await c.sleep(200); await c.ev(`mSize = '1'; mView = 'month'; mSel = ${J(d.D)}; monthRender(); 0`); ok('両方オンの時、マス・札・色のボタン・選んだ日は前の版と同じ(字・大きさ・色)', onaji(ima, await c.ev(KATA)));
+    });
+    await T('月: 色のボタンとの組み合わせ', async () => {
+      const d = await tukiShoki(c); await c.ev(`document.querySelector('#mLegend').scrollIntoView(); 0`); await c.tap(`#mLegend [data-k="kind-車"]`); await c.sleep(150); let s = await c.ev(TUKI(d)); ok('車の色だけ外す: 個人と家族の車の予定が両方消える', !s.ichi.includes('車検の引き取り') && !s.ichi.includes('オイル交換(自分)') && s.ichi.includes('家族で外食'), s.ichi);
+      await mosu(c, 'ファミリー'); s = await c.ev(TUKI(d)); ok('さらにファミリーを外す: 両方の条件で絞る', onaji([...new Set(s.ichi)].sort(), ['見本の会議', '赤く塗った個人の予定', ...teDe('ほか')].sort()), s.ichi); ok('色のボタンの「車」は、出ている方(個人)の1件だけになる', s.iro.some(x => x[0] === 'kind-車' && /1件/.test(x[1])), s.iro);
+      await c.tap(`#mLegend [data-k="kind-車"]`); await c.sleep(150); s = await c.ev(TUKI(d)); ok('車の色を戻す: 個人の車だけ戻る', s.ichi.includes('オイル交換(自分)') && !s.ichi.includes('車検の引き取り'), s.ichi);
+    });
+    await T('月: 出さない所・覚え方', async () => {
+      let d = await tukiShoki(c); await mosu(c, 'ファミリー'); await c.tap('#mkTrip'); await c.sleep(200); let s = await c.ev(TUKI(d)); ok('月の中で「旅行」にすると、ボタンも1行も出ない', !s.kiri && !s.off); await c.tap('#mkDaily'); await c.sleep(200); s = await c.ev(TUKI(d)); ok('日常に戻すと、選んだ形のまま', s.kiri && onaji(s.on, ['個人']), s.on);
+      await c.tap('#mNext'); await c.until(`mState === 'on'`, 5000); await c.tap('#mPrev'); await c.until(`mState === 'on'`, 5000); await c.sleep(150); ok('月を送っても、選んだ形のまま', onaji((await c.ev(TUKI(d))).on, ['個人']));
+      const L = await c.ev(`JSON.stringify([...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => /kiri|trip-cal/.test(k)))`); ok('端末には覚えない', L === '[]' && !(await c.ev(DATA)).view.days, L);
+      await c.nav('index.html?mode=month&show=daily'); await c.until(`mState === 'on'`, 8000); ok('次に開くと両方オン', (await c.ev(TUKI(d))).on.length === 2);
+      d = await tukiShoki(c, '&embed=add'); await c.ev(`mCalOff = 'ファミリー'; monthRender(); 0`); s = await c.ev(TUKI(d)); ok('アプリに埋めこんだ月には出ない・予定も消えない', !s.kiri && s.hi[d.D].includes('家族で外食'), [s.kiri, s.hi]);
+      d = await tukiShoki(c, '', `{ const p = JSON.parse(localStorage.getItem('daily-plans')); p[Object.keys(p)[0]].push({ id: 6, name: '家族で外食', time: '', after: '', memo: '', lat: null, lng: null, country: 'jp' }); localStorage.setItem('daily-plans', JSON.stringify(p)); }`); s = await c.ev(TUKI(d)); const n0 = s.hi[d.D].filter(x => x === '家族で外食').length; await mosu(c, 'ファミリー'); s = await c.ev(TUKI(d)); ok('同じ名前の「行きたい場所」は、家族の予定を外しても残る', n0 === 1 && s.hi[d.D].filter(x => x === '家族で外食').length === 1, [n0, s.hi]);
+      await c.ev(`(() => { const o = JSON.parse(localStorage.getItem('month-cache')); for (const k in o) o[k].ev.forEach(e => delete e.cl); localStorage.setItem('month-cache', JSON.stringify(o)); mData = mCacheAll()[mYM(mY, mM)]; mCalOff = 'ファミリー'; monthRender(); return 0; })()`); s = await c.ev(TUKI(d)); ok('札のない古い覚えは、消さずに全部出す', s.hi[d.A].includes('車検の引き取り'), s.hi);
+    });
+  },
+  // 旅行に足す
+  10: async (c, T) => {
+    await T('旅行: 押す前は前の版と同じ(韓国の全部の日)', async () => {
+      await shoki(c); for (const [d, day, n] of KAN) { await tabiMado(c, 'mae.html', day); const a = await c.ev(TABI); await tabiMado(c, 'index.html', day); const b = await c.ev(TABI), t = await c.ev(TASU); ok(`${d}: カード${n}件・番号・印・線・日付の列が同じ`, a.cards.length === n && b.mieru === n && onaji(a, b), [a.cards.length, b.cards.length, a.pins, b.pins]); ok(`${d}: はじめは両方オフ・行も帯も出ない`, !t.on.length && !t.gyo.length && !t.obi && !t.off && onaji(t.ji, ['個人', 'ファミリー']), t); }
+      ok('押すまでカレンダーを読みに行かない', await c.ev(`tc.ev === null`));
+    });
+    await T('旅行: 押すと足され、もう一度で消える', async () => {
+      const r = await tabiKiri(c); ok('個人を押す: 時刻の順・札・どの番号のあと', onaji(r.k.gyo, ['09:00 個人 北村韓屋村を観光 ①の前', '12:00 個人 個人の電話 ②のあと']) && onaji(r.k.on, ['個人']), r.k); ok('同じ名前・同じ時刻の行き先は二重に出さない(件数にも入れない)', r.k.ji[0] === '✓ 個人 2', r.k.ji);
+      ok('ファミリーも押す: 両方が時刻の順(終日が先)', onaji(r.r.gyo, ['終日 ファミリー 家族の記念日', '09:00 個人 北村韓屋村を観光 ①の前', '12:00 個人 個人の電話 ②のあと', '21:00 ファミリー 車検の引き取り ⑤のあと']), r.r); ok('個人をもう一度: 個人だけ消える', r.f.gyo.length === 2 && r.f.gyo.every(x => /ファミリー/.test(x)), r.f); ok('ファミリーをもう一度: 両方オフにできる', !r.z.gyo.length && !r.z.on.length && !r.z.off, r.z);
+      ok('行き先・番号・地図の印と線・点・items・「行けた」は、押しても1つも変わらない', r.onaji && r.nokoru && r.kazu === 10, r.kazu); ok('読むだけのカレンダー・説明欄は出ない', !/読むだけ|9999/.test(J(r)));
+    });
+    await T('旅行: 形', async () => {
+      await tabiShoki(c); await tosu(c, '個人'); await tosu(c, 'ファミリー'); const k = await c.ev(`(() => { const r = q => document.querySelector(q).getBoundingClientRect(), g = [...document.querySelectorAll('#tpRows a')], b = [...document.querySelectorAll('#tpKiri button')]; return { sw: document.documentElement.scrollWidth, haba: b.every(x => x.scrollWidth <= x.clientWidth + 1), g: g.map(x => [x.offsetHeight, x.scrollWidth <= x.clientWidth + 1]), cards: r('#cards').height, soko: r('#cards').bottom <= innerHeight + 1, jun: r('#tpKiri').bottom <= r('#tpRows').top + 1 && r('#tpRows').bottom <= r('#cards').top }; })()`);
+      ok('横にはみ出さない・行は38px・カードの上', k.sw <= W && k.haba && k.g.every(x => x[0] === 38 + 1 || x[0] === 38 && x[1]) && k.jun && k.soko, k); ok('4件足しても、カードが140px 以上残る', k.cards >= 140, k.cards);
+    });
+    await T('旅行: 覚え方と、押した先', async () => {
+      await tabiShoki(c); await tosu(c, 'ファミリー'); await c.tap(`js:[...document.querySelectorAll('#days a')].find(a => /day=day3/.test(a.href))`); await c.until(`typeof tc !== 'undefined' && DAY === 'day3' && tc.state === 'on'`, 9000); await c.sleep(200); let s = await c.ev(TASU); ok('日を変えても、選んだ形のまま(旅行の日ごとではない)', onaji(s.on, ['ファミリー']) && s.gyo.length === 1 && /終日 ファミリー 家族の記念日/.test(s.gyo[0]), s);
+      await tosu(c, '個人'); s = await c.ev(TASU); ok('足す予定がない日は、そう言う', /この日に足す個人の予定はありません/.test(s.off), s); ok('端末にずっとは覚えない(閉じたら両方オフ)', await c.ev(`!Object.keys(localStorage).includes('trip-cal-on') && !!sessionStorage.getItem('trip-cal-on')`)); ok('日常の選び方は変わらない', !(await c.ev(DATA)).view.days);
+      await tabiMado(c, 'index.html', 'day2'); await c.until(`tc.state === 'on'`, 5000); await c.sleep(200); await c.tap(`js:[...document.querySelectorAll('#tpRows a')].find(a => a.textContent.includes('個人の電話'))`); ok('行を押すと、日常のその日が開く', await c.until(`typeof data !== 'undefined' && DAILY && data.date === '2026-10-31'`, 9000), await c.ev('location.href'));
+    });
+    await T('旅行: つながっていない時・読めない時', async () => {
+      await tabiShoki(c); await c.ev(`window.__go = []; gcalConnect = s => { __go.push([s, sessionStorage.getItem('trip-pick'), location.search]); }; localStorage.removeItem('gcal-token'); 0`); await tosu(c, '個人'); let s = await c.ev(TASU); ok('押したら、今ある「つなぐ」の案内が出る', /カレンダーとつなぐ/.test(s.obi) && /つなぐと/.test(s.off) && !s.gyo.length, s);
+      await c.tap('#gcalBar'); const g = await c.ev('__go'); ok('案内を押すとつなぎに行き、旅行のこの日へ戻る', g.length === 1 && g[0][0] === false && g[0][1] === '2026-11-korea|day2' && /trip=2026-11-korea&day=day2/.test(g[0][2]), g); await tosu(c, '個人'); s = await c.ev(TASU); ok('もう一度押すと案内も消える', !s.obi && !s.off, s);
+      await c.ev(`localStorage.setItem('gcal-token', JSON.stringify({ v: 'mihon', exp: Date.now() + 36e5 })); window.__f = window.fetch; window.fetch = (u, o) => /events\\?/.test(String(u)) ? Promise.resolve(new Response('{}', { status: 500 })) : __f(u, o); 0`); await tosu(c, '個人'); s = await c.ev(TASU); ok('読めない時も、黙らずに言う', /読めませんでした/.test(s.obi), s); await c.ev(`window.fetch = __f; 0`); await c.tap('#gcalBar'); await c.until(`tc.state === 'on'`, 5000); await c.sleep(150); s = await c.ev(TASU); ok('その帯を押すと読み直す', s.gyo.length === 2 && !s.obi, s);
+    });
+    await T('日常には出ない', async () => { await tabiKesu(c); await shoki(c); ok('日常の画面に「足す予定」は出ない', await c.ev(`!document.querySelector('#tpKiri').offsetHeight && !document.querySelector('#tpRows').offsetHeight`)); });
+  },
+  // 月と旅行を、わざと壊した版で見る
+  11: async (c0, T) => {
+    const kowasu = async (k, f) => { const c = await C(BASE, W, H, k); try { return await f(c); } finally { if (!Object.keys(c.broke).length) ok('壊した版が渡っている', false); await c.close(); } };
+    await T('壊す(a) 月を色の組で分ける', async () => { const o = await kowasu({ 'index.html': [["mKiriOn() && ev.cl === mCalOff;", "mKiriOn() && ev.k === 'k' + { '個人': 'kojin@mihon', 'ファミリー': 'family@mihon' }[mCalOff];"]] }, tukiKiri); ok('月の点検が NG になる(両方の時は合っている・ふつうの色の予定は消えている)', zen(o.ryouhou) && !o.kojin.hi && !o.kojin.ichi && !o.family.hi && !o.kojinS.ichi.includes('家族で外食'), o.kojin); });
+    await T('壊す(b) 旅行で行き先まで隠す', async () => { const r = await kowasu({ 'index.html': [["  bar.hidden = !ng;\n", "  bar.hidden = !ng; document.querySelectorAll('#cards .card').forEach(x => { x.style.display = tc.on.size ? 'none' : ''; });\n"]] }, tabiKiri); ok('旅行の点検が NG になる(予定は足されている)', r.tasita && !r.nokoru && !r.onaji, r); });
+    await T('壊す(c) 足した予定を items に混ぜる', async () => { const r = await kowasu({ 'index.html': [["tc.at = Date.now(); tc.state = 'on';", "tc.at = Date.now(); tc.state = 'on'; items.push(...tc.ev.map(e => ({ name: e.name, time: e.tm + ' ', memo: '', lat: null, lng: null }))); renderCards();"]] }, tabiKiri); ok('旅行の点検が NG になる(予定は足されている)', r.tasita && !r.onaji, r); });
+  },
 };
 (async () => {
   const c = await C(BASE, W, H), T = async (t, f) => { console.log(`— ${t}`); try { await f(); } catch (e) { ok(`${t}: 途中で止まった`, false, String(e.message || e)); } };
   try {
     await BUBUN[BU](c, T);
-    ok('ページのエラーが0件', !c.errs.length, c.errs); ok('Google への書き込みの通信が0件', !google(c).length, google(c)); ok('外へ出た通信に Google カレンダーがない', !c.reqs.some(r => /googleapis\.com\/calendar/.test(r[1])));
+    ok('ページのエラーが0件', !c.errs.length, c.errs); ok('Google への書き込みの通信が0件', !google(c).length, google(c)); ok('外へ出た通信に Google カレンダーがない', !c.reqs.some(r => /googleapis\.com\/calendar/.test(r[1])), c.reqs.filter(r => /googleapis\.com\/calendar/.test(r[1])));
   } finally { await c.close(); }
   console.log(`${ng ? 'NG あり' : '全部 OK'}: 部分${BU} 幅${W} ${n - ng}/${n}`); setTimeout(() => process.exit(ng ? 1 : 0), 700);
 })().catch(e => { console.log('NG  ' + e.stack); process.exit(1); });
