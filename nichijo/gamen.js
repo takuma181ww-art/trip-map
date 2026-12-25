@@ -70,7 +70,7 @@ window.NJ = (function () {
       const tools = document.createElement('div'); tools.className = 'nj-go nj-tools';
       tools.innerHTML = (!v && !(fixed(it) && endFix(it)) ? `<button type="button" data-n="stay" data-v="-15" data-id="${esc(id)}" aria-label="滞在を15分へらす">滞在 −15</button><button type="button" data-n="stay" data-v="15" data-id="${esc(id)}" aria-label="滞在を15分ふやす">＋15</button>` : '') +
         (it.gcal && it.canWrite ? `<button type="button" data-n="edit" data-id="${esc(id)}">名前・時刻・色を直す</button>` : '') +
-        (it.noPlace ? '' : `<button type="button" data-n="wrong" data-id="${esc(id)}">場所を${it.lat != null ? '変える' : '決める'}</button>`) + '<button type="button" data-n="big">⤢ 大きな1日の予定</button>';
+        (it.noPlace ? '' : `<button type="button" data-n="wrong" data-id="${esc(id)}">場所を${it.lat != null ? '変える' : '決める'}</button>`) + `<button type="button" data-n="big" data-id="${esc(id)}">⤢ 大きな1日の予定</button>`;
       body.append(tools);
       row.className = 'nj-row ' + v;
       row.innerHTML = `${canSwipeDel(it) ? `<button type="button" class="nj-del" data-n="del" data-id="${esc(id)}" tabindex="-1">消す</button>` : ''}<div class="nj-face"><span class="nj-no">${it.no ?? +c.dataset.i + 1}</span><button type="button" class="nj-mid" data-n="open" data-id="${esc(id)}" aria-expanded="${open === id}"><b>${esc(it.name)}</b><span></span></button>${!v && !fixed(it) ? `<span class="nj-grip" data-drag="1" role="button" aria-label="並び替え">≡</span>` : '<span class="nj-grip" aria-hidden="true"></span>'}</div>`;
@@ -375,7 +375,7 @@ window.NJ = (function () {
     nocand: d => { const x = X(d.id); delete C[d.id]; Object.assign(x, { auto: false, noPlace: true }); DEV(d.id, e => { e.lat = e.lng = null; delete e.addr; if (x.name0 && !x.titled) e.name = x.name0; }); save(); syncLocal(); },
     mode: d => { B().picks[d.k] = d.m; save(); NJ.redraw(); },
     mv: d => { openMv = openMv === d.k ? '' : d.k; paint(); },
-    big: () => openPlanner(null), stock: () => $('#stockBtn').click(), naver: (d, e) => openNaver(items[+d.i], e),
+    big: d => { const i = items.findIndex(x => sid(x) === d.id); openPlanner(i < 0 ? null : i); }, stock: () => $('#stockBtn').click(), naver: (d, e) => openNaver(items[+d.i], e),
     add: () => { typing(false); qaOpen(); }, findp: () => { $('#dailyAdd').hidden = !$('#dailyAdd').hidden; sized(() => {}); if (!$('#dailyAdd').hidden) $('#dQuery').focus(); },
     sayX: () => { said = null; sized(() => drawPanel()); },
     drop: () => { pre.drop.push(...preR.drop); replan(); }, undrop: () => { pre.drop = []; replan(); },

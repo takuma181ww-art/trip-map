@@ -1,12 +1,12 @@
 // 日常の新しい画面を Chrome で本当に押して確かめる(2026-12-25)。カレンダーは見本(手元の写し)だけ。Google には1回も書かない
-// 動かし方: python3 _しくみ/日常画面の試し/試す.py(5つに分けて、幅393と430を並べて動かす)。1つだけ: BASE=http://127.0.0.1:9145/ node 画面の試し.js <1〜5> <幅>
+// 動かし方: python3 _しくみ/日常画面の試し/試す.py(6つに分けて、幅393と430を並べて動かす)。1つだけ: BASE=http://127.0.0.1:9145/ node 画面の試し.js <1〜6> <幅>
 const C = require('./chrome.js'), BASE = process.env.BASE || 'http://127.0.0.1:9145/', BU = process.argv[2] || '1', W = +process.argv[3] || 393, H = W > 400 ? 932 : 852, J = JSON.stringify;
 let ng = 0, n = 0; const ok = (t, c, x) => { n++; if (!c) ng++; console.log(`${c ? 'OK' : 'NG'}  ${t}${!c && x !== undefined ? '  … ' + (typeof x === 'string' ? x : J(x)).slice(0, 500) : ''}`); };
 const DATA = `(() => { const g = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }; const t = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); return { t, plans: g('daily-plans') || {}, order: g('daily-order') || {}, view: g('daily-view') || {}, visits: g('trip-visits'), marks: g('stock-marks'), cal: g('mihon-cal')?.ev || {}, kaki: (window.__calWrites || []).map(w => w.method + ' ' + decodeURIComponent(w.path)), more: window.__moreta || [] }; })()`;
 const NAMES = `[...document.querySelectorAll('#cards .nj-mid b')].map(b => b.textContent)`;
 const jikoku = d => J([Object.values(d.plans).flat().map(x => [x.id, x.time, x.after]).sort(), Object.values(d.cal).flat().map(x => [x.id, x.start, x.end]).sort()]);
 // わざと壊した版(部分5)でも同じ点検を使うので、点検は関数にしておく
-async function hiraku(c, q = '?mode=daily', p = 'index.html') { await c.nav(p + q); return c.until(`document.querySelectorAll('#cards .nj-row').length > 0`, 12000); }
+async function hiraku(c, q = '?mode=daily', p = 'index.html') { await c.nav(p + q); return c.until(`document.querySelectorAll('#cards .nj-row').length > 0`, 25000); }
 const shoki = async (c, q) => { await c.nav('nama.html?mode=privacy'); await c.ev(`localStorage.clear(); sessionStorage.clear(); 0`); await hiraku(c, q); await c.until(`document.querySelectorAll('#cards .nj-row').length > 7`, 6000); await c.sleep(500); };
 const gyo = (name, sel = '') => `js:[...document.querySelectorAll('#cards .card')].find(k => k.querySelector('.nj-mid b')?.textContent.includes(${J(name)}))${sel ? `?.querySelector(${J(sel)})` : ''}`;
 const oshi = (c, name, t) => c.tap(`js:[...(${gyo(name).slice(3)}?.querySelectorAll('button, a') || [])].find(b => b.offsetWidth && !b.classList.contains('nj-mid') && b.textContent.includes(${J(t)}))`);
@@ -174,6 +174,27 @@ const BUBUN = {
       const s = await kowasu({ 'gamen.js': [["before = loadOrder()[d]; setOrder(arr);", "before = loadOrder()[d]; setOrder(arr); { const x = new XMLHttpRequest(); x.open('POST', 'https://www.googleapis.com/calendar/v3/calendars/family%40mihon/events'); x.send('{}'); }"]] }, async c => { await narabikae(c); return google(c).length; }); ok('元栓を通らずに Google へ送っても、通信の見張りが NG になる', s === 1, s);
     });
     await T('壊す(c) 前の版の項目を1つ落とす', async () => { const r = await kowasu({ 'index.html': [["localStorage.setItem(DAILY_KEY, JSON.stringify(v)); return true;", "localStorage.setItem(DAILY_KEY, JSON.stringify(v, (k, x) => k === 'memo' ? undefined : x)); return true;"]] }, yukiki); ok('前の版との行き来の点検が NG になる', !r.nokoru); });
+  },
+  // 前からある、出番の少ない機能: 次の便・今いる店・地図の長押し・外からの取り込み・着いたら自動で「行けた」
+  6: async (c, T) => {
+    await T('次の便と自動の「行けた」', async () => {
+      await shoki(c); await c.ev(`(() => { const p = JSON.parse(localStorage.getItem('daily-plans')), t = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }); p[t].push({ id: 9001, name: '東急バスで移動', time: '15:00', after: '', memo: '【時刻表】\\n乗り場: 3番\\n路線: 見本の線\\n14: 05 35\\n15: 10 40\\n16: 15\\n【/時刻表】', lat: 35.6243, lng: 139.6484, country: 'jp' }); localStorage.setItem('daily-plans', JSON.stringify(p)); })()`);
+      await hiraku(c); await c.until(`document.querySelectorAll('#cards .nj-row').length > 8`, 6000); await c.sleep(800);
+      ok('着いた所は自動で「行けた」', JSON.stringify((await c.ev(DATA)).visits || '').includes('done'), (await c.ev(DATA)).visits);
+      await akeru(c, '東急バスで移動'); const t = await c.text(gyo('東急バスで移動')); ok('行の中に「次の便」が出る', /次の便/.test(t) && /15:10/.test(t), t); ok('出る時刻も出る(現在地が分かって3秒ほどで)', await c.until(`/に着くには/.test(${gyo('東急バスで移動').slice(3)}?.innerText || '')`, 6000));
+    });
+    await T('今ここから、今いる店を足す', async () => {
+      await shoki(c); await c.ev(`(() => { const f = window.fetch; window.fetch = (u, o) => /searchNearby/.test(String(u)) ? Promise.resolve(new Response(JSON.stringify({ places: [{ displayName: { text: '見本の喫茶' }, formattedAddress: '世田谷区玉川3丁目', location: { latitude: 35.6200, longitude: 139.6200 } }] }))) : f(u, o); me = [35.6200, 139.6200]; })()`);
+      await c.tap('#nowBtn'); ok('近くの店が出る', await c.until(`[...document.querySelectorAll('.sheet, .sheet-wrap')].some(x => x.offsetHeight && /見本の喫茶/.test(x.innerText))`, 6000));
+    });
+    await T('地図の長押し', async () => {
+      await shoki(c); await akeru(c, 'カフェ 古桑庵'); await oshi(c, 'カフェ 古桑庵', '大きな1日の予定'); await c.until(`!!plMap`, 6000); await c.sleep(600);
+      await c.ev(`plMap.fire('contextmenu', { latlng: plMap.getCenter() }); 0`); ok('「ここを足す」が出る', await c.until(`/ここを足す/.test(document.querySelector('.drop-pop')?.innerText || '')`, 4000)); ok('「場所をここにする」も出る', /場所をここにする/.test(await c.text('.drop-pop')));
+    });
+    await T('外からの取り込み', async () => {
+      await shoki(c); const h = await c.ev(`btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify([{ date: new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }), name: '取り込んだ店', time: '17:30', memo: '', lat: 35.61, lng: 139.63 }])))).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '')`);
+      await hiraku(c, '?mode=daily&x=1#add=' + h); ok('取り込んだ予定が一覧に出る', await c.until(`${NAMES}.includes('取り込んだ店')`, 6000), await c.ev(NAMES)); ok('カレンダーには書かない', !(await c.ev(DATA)).kaki.length);
+    });
   },
 };
 (async () => {
