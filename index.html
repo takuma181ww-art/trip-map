@@ -938,6 +938,8 @@ const store = (kind, key, val) => { try { const s = window[kind]; if (val === un
 const CIRCLED = ['', '①','②','③','④','⑤','⑥','⑦','⑧','⑨','⑩','⑪','⑫','⑬','⑭','⑮','⑯','⑰','⑱','⑲','⑳'];
 
 let data, items = [], markers = {}, stationLayers = {}, active = -1, map;
+// 日常の新しい画面で「個人」か「ファミリー」を外している間: njHid = 外した予定か / njLine = 出している予定だけの列(nichijo/gamen.js)。ほかの画面では何も外さない
+const njHid = it => !!window.NJ?.hidden?.(it), njLine = () => window.NJ?.line?.() || items;
 let offsets = [];
 let me = null, meMarker = null, meCircle = null, watching = false;  // 自分の位置(GPS)
 let allDays = [];
@@ -1219,7 +1221,7 @@ function autoVisit(pos) {
   // 近くに予定が2つある時は、いちばん近い1つだけ(それがもう記録済みなら何もしない)
   let best = -1, bestD = VISIT_NEAR_M;
   items.forEach((it, i) => {
-    if (!isPlace(it)) return;
+    if (!isPlace(it) || njHid(it)) return;   // 外している予定には付けない
     const d = map.distance(me, [it.lat, it.lng]);
     if (d <= bestD) { best = i; bestD = d; }
   });
@@ -1476,7 +1478,7 @@ function showMeAndCard(i, prefix) {
   if (pts.length > 1 && map.distance(pts[0], pts[1]) > 30) map.fitBounds(L.latLngBounds(pts), { padding: [50, 50], maxZoom: 16, animate: true });
   else map.flyTo(me, Math.max(map.getZoom(), 16), { duration: .8 });
   let best = null, bd = Infinity;
-  items.forEach(x => { if (!isPlace(x)) return; const d = map.distance(me, [x.lat, x.lng]); if (d < bd) { bd = d; best = x; } });
+  items.forEach(x => { if (!isPlace(x) || njHid(x)) return; const d = map.distance(me, [x.lat, x.lng]); if (d < bd) { bd = d; best = x; } });
   let t = prefix || '';
   if (best) {
     const dm = bd < 1000 ? `約${Math.max(10, Math.round(bd / 10) * 10)}m` : `約${(bd / 1000).toFixed(1)}km`;
@@ -1558,12 +1560,14 @@ function renderCardsIn() {
   });
 }
 
-function places() { return items.filter(it => it.lat != null); }
+function places() { return items.filter(it => it.lat != null && !njHid(it)); }
 function allBounds() { return L.latLngBounds(places().map(p => [p.lat, p.lng])); }
 
 // 前後のスポット(移動カードや印のないカードで地図をどこに向けるかに使う)
 function neighbor(i, dir) {
-  for (let j = i + dir; j >= 0 && j < items.length; j += dir) if (items[j].lat != null) return items[j];
+  const l = njLine(), k = l === items ? i : l.indexOf(items[i]);
+  if (l !== items && k < 0) return null;
+  for (let j = k + dir; j >= 0 && j < l.length; j += dir) if (l[j].lat != null) return l[j];
   return null;
 }
 
@@ -1773,10 +1777,11 @@ function nowIndex() {
   const isDay = today === data.date;
   let idx = 0;
   items.forEach((it, i) => {
-    if (!it.time) return;   // 日常の「時間なし」の予定
+    if (!it.time || njHid(it)) return;   // 日常の「時間なし」の予定・外している予定
     const [h, m] = it.time.split(':').map(Number);
     if (h * 60 + m <= mins) idx = i;
   });
+  if (njHid(items[idx])) idx = cardOrder()[0] ?? 0;
   return { idx, isDay };
 }
 // 「今ここ」は自分のいる場所で選ぶ(2026-11-21 Taku「時間どおりに動けていないと、時刻で選ぶと実際の行動とずれる」)。
@@ -1789,7 +1794,7 @@ function hereIndex() {
   const local = new Date(Date.now() + 9 * 3600000), mins = local.getUTCHours() * 60 + local.getUTCMinutes();
   let best = -1, bestD = Infinity, bestGap = Infinity;
   items.forEach((it, i) => {
-    if (!isPlace(it)) return;
+    if (!isPlace(it) || njHid(it)) return;
     const d = map.distance(me, [it.lat, it.lng]);
     if (d > HERE_NEAR_M) return;
     const gap = it.time ? Math.abs(toMin(it.time) - mins) : 24 * 60;
@@ -2331,6 +2336,7 @@ async function swapCal(i) {
   if (ok && !$('#planner').hidden) plDirty = true;
   btns().forEach(b => { const t = document.createElement('template'); t.innerHTML = calBadgeHtml(it, i).trim(); b.replaceWith(t.content.firstChild); });
   if (ok) window.NJ?.redraw();   // 日常の一覧の「個人・ファミリー」の字も変える
+  if (ok && window.NJ?.line?.() && !$('#planner').hidden) renderPlanner(false);   // 移した先を外している時は、大きな画面の行と番号も合わせる
   return ok;
 }
 function setupDailyAdd() {
@@ -2871,7 +2877,7 @@ function oddLegHtml(prev, it, d) {
   return `<div class="go odd"><div class="go-label">⚠️ ${esc(prev.name)} → ここ:約${km}km。近くの予定なのに遠すぎるので、時間は出しません。「${esc(bad.name)}」の場所が合っているか確かめてください</div></div>`;
 }
 function legHtml(it, i) {
-  const p = predOf(it), prev = p && isPlace(p) ? p : neighbor(i, -1);
+  const p = predOf(it), prev = p && isPlace(p) && !njHid(p) ? p : neighbor(i, -1);
   if (!prev || !isPlace(prev)) return '';
   // 出発地は必ず座標で渡す(2026-11-21 Taku「上の🚗と同じ経路が出る」)。住所の文字だと iPhone の Google マップが
   // 出発地を読み落として現在地からの経路にすることがあるため。座標なら取り違えない
@@ -3691,7 +3697,7 @@ function renderPlanner(fit = true) {
   // これから行く予定を上に、済んだ予定(行けた・行けなかった)は下へ。どちらも元の順のまま(2026-11-22 Taku「済んだら下にスライドして、色分け」)
   const ord = cardOrder(), todo = ord.filter(i => !visitOf(items[i])), fin = ord.filter(i => visitOf(items[i]));   // これから → 保留 → 行けた
   const rowsHtml = todo.map(i => plRowHtml(items[i], i)).join('') + (fin.length ? `<div class="pl-h pl-fin-h">保留・済んだ予定(黄=${skipLabel()}・緑=行けた)</div>` + fin.map(i => plRowHtml(items[i], i)).join('') : '');
-  $('#plRows').innerHTML = items.length ? rowsHtml : '<p class="hint">この日の予定はまだありません。上の欄で行きたい場所を探して足してください。</p>';
+  $('#plRows').innerHTML = items.length ? (window.NJ?.offNote?.() || '') + rowsHtml : '<p class="hint">この日の予定はまだありません。上の欄で行きたい場所を探して足してください。</p>';
   drawPlannerMap(fit);
   fillPlannerCands();
 }
@@ -3701,7 +3707,7 @@ async function fillPlannerCands() {
   fillPlannerCands.busy = true;
   for (let t = 0; !me && t < 15; t++) await sleep(200);
   for (const [i, it] of items.entries()) {
-    if (!asksPlace(it) || plCands[i] !== undefined) continue;
+    if (!asksPlace(it) || njHid(it) || plCands[i] !== undefined) continue;
     try { plCands[i] = await placeCands(it); } catch (e) { plCands[i] = []; }
     const row = document.querySelector(`[data-plrow="${i}"]`);
     if (row) (row.closest('.pl-sw') || row).outerHTML = plRowHtml(it, i);   // スワイプの外枠ごと描き直す
@@ -3724,8 +3730,8 @@ function drawPlannerMap(fit) {
   const pts = [], selPts = [];
   const pin = (ll, cls, txt, size) => L.marker(ll, { icon: L.divIcon({ className: '', html: `<div class="pin ${cls}">${txt}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }) }).addTo(plLayer);
   let prev = null;
-  items.forEach((it, i) => {
-    if (it.lat == null) return;
+  njLine().forEach(it => {
+    const i = items.indexOf(it); if (it.lat == null) return;
     const ll = [it.lat, it.lng];
     const vs = visitOf(it)?.s || '';
     pin(ll, (plSel === i ? 'on ' : '') + vs, it.no || '', 28).on('click', () => selectPlRow(i));
@@ -3733,7 +3739,7 @@ function drawPlannerMap(fit) {
     prev = ll; pts.push(ll); if (plSel === i) selPts.push(ll);
   });
   Object.entries(plCands).forEach(([i, f]) => {
-    if (!items[i] || !asksPlace(items[i])) return;
+    if (!items[i] || njHid(items[i]) || !asksPlace(items[i])) return;
     (f || []).forEach((r, k) => {
       const ll = [r.lat, r.lng];
       pin(ll, 'cand' + (plSel === +i ? ' on' : ''), LETTERS[k], 26).on('click', () => selectPlRow(+i));
@@ -3813,7 +3819,7 @@ async function reloadDayItems() {
 // 大きな画面から1件足す(探した結果・長押しのピン)。時間と入れる所は上の欄のもの
 // 時間を入れずに足す時は、いちばん下の予定のあと(仮の時刻は、その予定の終わり)
 function afterLast() {
-  const last = items[items.length - 1];
+  const last = njLine().at(-1);
   return last ? { after: String(last.id), time: endOf(last) } : { after: '', time: '' };
 }
 async function addFromPlanner(r) {
@@ -3847,7 +3853,7 @@ function setupPlDrag() {
     const row = h.closest('.pl-row'), from = +row.dataset.plrow, y0 = e.clientY;
     row.classList.add('dragging');
     h.setPointerCapture(e.pointerId);
-    let to = from, dest = from;
+    let to = from, dest = from, nx = null;
     const move = ev => {
       row.style.transform = `translateY(${ev.clientY - y0}px)`;
       const rows = [...box.querySelectorAll('.pl-row:not(.fin)')].filter(r => r !== row);
@@ -3858,12 +3864,14 @@ function setupPlDrag() {
       rows.at(-1)?.classList.toggle('drop-after', to === rows.length);
       // 画面の「何番目」を、items の「何番目」に直す(済んだ予定が下に分かれているため)
       const at = r => { const j = +r.dataset.plrow; return j - (from < j ? 1 : 0); };
+      nx = to < rows.length ? +rows[to].dataset.plrow : -1;
       dest = to < rows.length ? at(rows[to]) : rows.length ? at(rows.at(-1)) + 1 : from;
     };
     const up = () => {
       h.removeEventListener('pointermove', move);
       row.style.transform = ''; row.classList.remove('dragging'); box.classList.remove('drop-end');
       box.querySelectorAll('.drop-before, .drop-after').forEach(r => r.classList.remove('drop-before', 'drop-after'));
+      if (nx != null && window.NJ?.dropAt?.(from, nx)) return;   // 個人かファミリーを外している間は、見えている並びで動かす
       if (dest !== from) moveItem(from, dest);
     };
     h.addEventListener('pointermove', move);
@@ -4113,7 +4121,9 @@ async function gcalAdd(date, entry, calId, opt = {}) {
     ev.start = { dateTime: `${date}T${time}:00+09:00`, timeZone: 'Asia/Tokyo' };
     ev.end = { dateTime: `${end < time ? addDays(date, 1) : date}T${end}:00+09:00`, timeZone: 'Asia/Tokyo' };
   } else { ev.start = { date }; ev.end = { date: addDays(date, 1) }; }
-  return gapi(`calendars/${encodeURIComponent(calId)}/events`, { method: 'POST', body: JSON.stringify(ev) });
+  const r = await gapi(`calendars/${encodeURIComponent(calId)}/events`, { method: 'POST', body: JSON.stringify(ev) });
+  window.NJ?.added?.(date, calId);   // 外していたカレンダーに足した時は、出す方に戻す
+  return r;
 }
 function gcalBarHtml(state) {
   if (!GOOGLE_CLIENT_ID) return '';
@@ -4826,7 +4836,7 @@ async function qaSave() {
   } else { ev.start = { date: day }; ev.end = { date: addDays(day, 1) }; }
   try {
     await gapi(`calendars/${encodeURIComponent(cal)}/events`, { method: 'POST', body: JSON.stringify(ev) });
-    qaClose(); toast(`入れました: ${ev.summary}`);
+    window.NJ?.added?.(day, cal); qaClose(); toast(`入れました: ${ev.summary}`);
     if (!MONTH) { setTimeout(() => { if (DAILY) location.href = dailyHref(day); else location.reload(); }, 900); }   // 日常・旅行は画面を読み直して出す
     else {
       const other = day.slice(0, 7) !== mYM(mY, mM);
@@ -5146,7 +5156,7 @@ async function main() {
   if (added) {
     store('sessionStorage', 'daily-focus', '');
     const k = items.findIndex(it => String(it.id) === added);
-    if (k >= 0) { setActive(k, { scroll: true, fly: false }); focus(k); toast(`「${items[k].name}」を足しました`); return; }
+    if (k >= 0) { window.NJ?.show?.(items[k]); setActive(k, { scroll: true, fly: false }); focus(k); toast(`「${items[k].name}」を足しました`); return; }
   }
   const n = nowIndex();
   // 日常で「今」の予定がもう済んでいる時は、いちばん左(これから行く最初の予定)を出す
@@ -5159,7 +5169,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-25-nichijo';
+const BUILD = '2026-12-25-kirikae';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

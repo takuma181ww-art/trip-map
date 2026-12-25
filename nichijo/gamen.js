@@ -1,7 +1,7 @@
 // 日常の新しい画面(2026-12-25・本命の枝)。3つの見せ方・縦の予定・条件ラベル・お任せ順・候補と［違う］・声
 // 本体(index.html)の items・cardHtml・setVisit・gapi などをそのまま使い、カードを縦の行に包むだけ。だから今までの機能は行を開くと全部ある。
 // 読めない・動かない時は NJ.on が false のままで、今までの横カードの画面が出る(設定の「今までの画面に戻す」でも同じ)。
-// この画面だけの記録は daily-view の1つ(条件・移動・滞在・見せ方・家)。daily-plans・stock-marks・カレンダーの形は変えない
+// この画面だけの記録は daily-view の1つ(条件・移動・滞在・見せ方・家・日ごとに外したカレンダー)。daily-plans・stock-marks・カレンダーの形は変えない
 window.NJ = (function () {
   'use strict';
   const { Jun, Kiku } = window, KEY = 'daily-view';
@@ -35,20 +35,62 @@ window.NJ = (function () {
   const endFix = it => { const e = it.gcal ? it.end : (it.end || V.items[sid(it)]?.end); return e && e > it.time ? e : ''; };
   const ji = it => { const x = V.items[sid(it)] || {}, f = fixed(it); return { id: sid(it), name: it.name, kind: x.kind || Kiku.kindOf(`${it.name} ${it.memo || ''}`), lat: it.lat ?? null, lng: it.lng ?? null, time: f ? it.time : '', end: f ? endFix(it) : '', status: visitOf(it)?.s || (pastDue(it) ? 'past' : ''), stay: x.stay || 0 }; };
   const opt = x => ({ now: now(), me: here(), home: V.home, conds: B().conds, picks: B().picks, ...x });
-  const lookNow = () => Jun.look(items.map(ji), opt({ conds: B().used }));
+  // ---- 個人・ファミリーの切りかえ(2026-12-25) ----
+  // items は全部のまま。外した予定は、見せる所と計算する所だけで抜く(番号・消す・並び替えがずれないように)。
+  // 覚えるのは日ごとの off(外した方の名前)だけ。無ければ両方オン。端末だけの予定と、ほかのカレンダーはいつも出す
+  const KIRI = ['個人', 'ファミリー'], offCal = () => { const o = V.days[day()]?.off; return NJ.on && KIRI.includes(o) ? o : ''; };
+  const hid = it => !!it && !!it.gcal && !!offCal() && it.cal === offCal();
+  const vis = () => items.filter(x => !hid(x)), gone = () => items.filter(hid);
+  let seenL = [];                       // 外している間の、画面に出す順
+  const seen = () => gone().length ? seenL.filter(x => items.includes(x) && !hid(x)) : items;
+  NJ.hidden = hid; NJ.line = () => gone().length ? seen() : null;
+  // 見えている物の新しい順 seq に、外した予定を編みこんで全部の列に戻す。外した予定は、元の順ですぐ前にいた予定のあとへ
+  function mazeru(seq, moved) {
+    const out = seq.slice();
+    items.forEach((h, k) => { if (!hid(h)) return; let p = k - 1; while (p >= 0 && (items[p] === moved || (fixed(items[p]) && !fixed(h)))) p--; out.splice(p < 0 ? 0 : out.indexOf(items[p]) + 1, 0, h); });
+    return out;
+  }
+  // it を to の前へ(to がなければ最後へ)動かした、全部の列
+  function dropBefore(it, to) { const s = seen().filter(z => z !== it); s.splice(to ? s.indexOf(to) : s.length, 0, it); return mazeru(s, it); }
+  NJ.dropAt = (from, to) => { if (!gone().length) return false; const it = items[from]; if (it) setOrder(dropBefore(it, to >= 0 ? items[to] : null)); return true; };
+  // 選んでいる予定・開いている行が外れたら、見えている予定へ移す
+  function tidy() {
+    if (hid(items[active])) { const k = items.findIndex((x, i) => i > active && !hid(x)); active = k >= 0 ? k : items.findLastIndex(x => !hid(x)); }
+    if (hid(byId(open))) open = ''; if (hid(byId(focusId))) focusId = ''; if (hid(byId(swiped))) swiped = ''; if (askPins && hid(byId(askPins.id))) askPins = null;
+  }
+  function setOff(c) { const b = B(); if (c) b.off = c; else delete b.off; save(); if (!NJ.on) return; tidy(); sized(() => NJ.redraw()); drawMap(true); drawNext(); }
+  // 押した方が外れていれば戻す。出ていれば外す。最後の1つなら、もう片方に切りかわる(両方は外れない)
+  function kiri(c) { setOff(offCal() === c ? '' : c); }
+  // カレンダーに予定を足した時は、そのカレンダーを出す
+  NJ.added = (d, calId) => { const c = gcalCals.find(x => x.id === calId)?.label, b = V.days[d]; if (b && b.off && b.off === c) { delete b.off; save(); } };
+  NJ.show = it => { if (hid(it)) setOff(''); };
+  // 外した予定の時刻と、組んだ順(移動も入れる)が重なる時刻
+  const butsukaru = steps => gone().filter(h => fixed(h) && !visitOf(h)).filter(h => { const a = toMin(h.time), z = endFix(h) ? toMin(endFix(h)) : a + 30; return !(isToday() && z <= now()) && steps.some(s => s.start - (s.wait ? 0 : s.leg && !s.leg.far ? s.leg.mins : 0) < z && s.end > a); }).map(h => h.time);
+  const offNote = steps => { const g = gone(); if (!g.length) return ''; const t = butsukaru(steps || []); return `<span>${offCal()}の予定${g.length}件を外しています</span>${t.length ? ` <b>${t.join('・')} の予定と重なりそう</b>` : ''}`; };
+  NJ.offNote = () => gone().length ? `<p class="nj-offp">${offNote(past() ? [] : lookNow().steps)}</p>` : '';
+  function drawKiri(steps) {
+    const k = $('#njKiri'); if (!k) return; const n = c => items.filter(x => x.gcal && x.cal === c).length;
+    k.hidden = !items.some(x => x.gcal && KIRI.includes(x.cal)) && !gcalCals.some(c => KIRI.includes(c.label));
+    k.querySelectorAll('button').forEach(b => { const c = b.dataset.c, o = offCal() !== c; b.setAttribute('aria-pressed', o); b.innerHTML = `<i aria-hidden="true">${o ? '✓' : ''}</i>${c} <small>${n(c)}</small>`; b.setAttribute('aria-label', `${c}の予定 ${n(c)}件。${o ? '出しています' : '外しています'}`); });
+    $('#njOff').innerHTML = offNote(steps); $('#njOff').hidden = !gone().length;
+  }
+  const lookNow = () => Jun.look(vis().map(ji), opt({ conds: B().used }));
   // 時刻の決まった予定を、その時刻の位置にはさむ(時刻もカレンダーも変えない。画面の順だけ)
   function settle() {
-    if (past() || !items.length) return;
-    const cur = items[active], by = new Map(items.map(x => [sid(x), x])), out = lookNow().items.map(x => by.get(x.id));
-    if (out.length !== items.length || out.some(x => !x) || out.every((x, i) => x === items[i])) return;
+    const all = vis(); seenL = all;
+    if (past() || !all.length) return;
+    const cur = items[active], by = new Map(all.map(x => [sid(x), x])), out = lookNow().items.map(x => by.get(x.id));
+    if (out.length !== all.length || out.some(x => !x)) return;
+    seenL = out;
+    if (all.length !== items.length || out.every((x, i) => x === items[i])) return;   // 外している間は items の順を変えない(戻した時に元の順になるように)
     items.splice(0, items.length, ...out);
-    items.forEach((x, i) => { x.no = i + 1; });
     if (cur) active = items.indexOf(cur);
   }
   // 出す順: これから → 始まりを過ぎた(行けた?) → 保留 → 行けた(12/19 の決まりのまま)
   NJ.order = () => {
     top0 = $('#cards').scrollTop; settle();
-    const i = items.map((_, k) => k), s = k => visitOf(items[k])?.s || '', due = k => !s(k) && pastDue(items[k]);
+    const L0 = seen(), i = L0.map(x => items.indexOf(x)), s = k => visitOf(items[k])?.s || '', due = k => !s(k) && pastDue(items[k]);
+    items.forEach(x => { delete x.no; }); L0.forEach((x, k) => { x.no = k + 1; });   // 番号は、出している予定だけで 1 から
     return [...i.filter(k => !s(k) && !due(k)), ...i.filter(due), ...i.filter(k => s(k) === 'skip'), ...i.filter(k => s(k) && s(k) !== 'skip')];
   };
 
@@ -63,6 +105,7 @@ window.NJ = (function () {
   NJ.after = () => {
     if (!NJ.on) return;
     const box = $('#cards');
+    if (items.length && !vis().length) box.innerHTML = '<div class="nj-none">出している予定はありません。上のボタンで外した予定を戻せます。</div>';
     if (!items.length) box.innerHTML = `<div class="nj-none">${esc(nm())}の予定はまだありません。下の「話して入れる」か「自分で入力」、またはストックから入れてください。</div>`;
     box.querySelectorAll('.card[data-i]').forEach(c => {
       const it = items[+c.dataset.i], id = sid(it), v = visitOf(it)?.s || '', body = document.createElement('div'), row = document.createElement('div'), leg = document.createElement('div');
@@ -95,8 +138,9 @@ window.NJ = (function () {
   // 時刻・距離・移動だけを書き直す(カードは作り直さない = 候補さがしも時刻表の読みこみも起きない)
   function paint() {
     const D = past() ? { steps: [] } : lookNow(), by = new Map(D.steps.map(s => [s.id, s])), box = $('#cards'); let at = here();
-    $('#njLead').textContent = past() ? '過ぎた日です' : !isToday() && items.length ? `朝10時に${V.home ? '家を' : ''}出る前提の目安です` : '';
-    items.forEach(it => {
+    $('#njLead').textContent = past() ? '過ぎた日です' : !isToday() && vis().length ? `朝10時に${V.home ? '家を' : ''}出る前提の目安です` : '';
+    drawKiri(D.steps);
+    seen().forEach(it => {
       const id = sid(it), st = by.get(id), c = box.querySelector(`.card[data-id="${CSS.escape(id)}"]`), leg = box.querySelector(`[data-leg="${CSS.escape(id)}"]`); if (!c) return;
       leg.innerHTML = '';
       if (st && it.lat != null) { leg.innerHTML = mvHtml(st.leg, at, it); at = it; }
@@ -108,14 +152,14 @@ window.NJ = (function () {
     $('#njHome').innerHTML = D.home && at !== here() ? mvHtml(D.home, at, V.home) + `<div class="nj-none" style="padding:2px 16px 10px">🏠 帰宅の見込み ${D.back == null ? '—' : '約' + Jun.toHM(D.back)}</div>` : '';
     $('#njStock').hidden = !stock.length; $('#njStock').textContent = `まだ行けてない ${stock.filter(e => !stockDone(e)).length}件 ›`;
   }
-  NJ.redraw = () => { if (NJ.on) { refreshVisits(); if (pre) replan(); } };
+  NJ.redraw = () => { if (NJ.on) { tidy(); refreshVisits(); if (pre) replan(); } };
   NJ.active = (i, scroll) => {
-    if (!items[i]) return; focusId = sid(items[i]); drawNext();
+    if (!items[i] || hid(items[i])) return; focusId = sid(items[i]); drawNext();
     if (scroll) $(`#cards .card[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
 
   // ---- 地図 ----
-  const live = () => items.filter(x => !visitOf(x) && !pastDue(x));
+  const live = () => seen().filter(x => !visitOf(x) && !pastDue(x));
   function drawMap(fit) {
     if (!map) return;
     if (!layer) layer = L.layerGroup().addTo(map);
@@ -124,14 +168,14 @@ window.NJ = (function () {
     if (h && !past()) line.push(h);
     if (V.home && !isToday() && !past()) L.marker([V.home.lat, V.home.lng], { icon: L.divIcon({ className: '', html: '<div class="pin nj-homepin">家</div>', iconSize: [28, 28], iconAnchor: [14, 14] }), keyboard: false }).addTo(layer);
     const L2 = live();
-    items.forEach((it, i) => {
-      if (it.lat == null) return; const s = visitOf(it)?.s || ''; pts.push(it); if (past() || L2.includes(it)) line.push(it);
+    seen().forEach(it => {
+      const i = items.indexOf(it); if (it.lat == null) return; const s = visitOf(it)?.s || ''; pts.push(it); if (past() || L2.includes(it)) line.push(it);
       const m = markers[i] = L.marker([it.lat, it.lng], { icon: L.divIcon({ className: '', html: `<div class="pin ${s}${i === active ? ' on' : ''}">${it.no}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }), title: `${it.no} ${it.name}`, zIndexOffset: 500 - i, keyboard: true }).addTo(layer);
       m.on('click', () => { setActive(i, { fly: false }); focusId = sid(it); if (V.mode === 'both') setMode('map'); else drawNext(); });
     });
     if (line.length > 1) L.polyline(line.map(p => [p.lat, p.lng]), { color: '#c94a06', weight: 4, opacity: .75, interactive: false }).addTo(layer);
     // A・B・C は候補を選ぶ時だけ
-    const own = items.find(x => Array.isArray(C[sid(x)]) && C[sid(x)].length), a = own ? { l: C[sid(own)], f: k => choose(sid(own), k) } : askPins && open === askPins.id ? { l: askPins.list, f: k => setEventPlace(items.findIndex(x => sid(x) === askPins.id), askPins.list[k]) } : null;
+    const own = vis().find(x => Array.isArray(C[sid(x)]) && C[sid(x)].length), a = own ? { l: C[sid(own)], f: k => choose(sid(own), k) } : askPins && open === askPins.id ? { l: askPins.list, f: k => setEventPlace(items.findIndex(x => sid(x) === askPins.id), askPins.list[k]) } : null;
     (a ? a.l.slice(0, 6) : []).forEach((c, k) => { if (c.lat == null) return; pts.push(c); L.marker([c.lat, c.lng], { icon: L.divIcon({ className: '', html: `<div class="pin nj-abc">${'ABCDEF'[k]}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: 900 }).addTo(layer).on('click', () => a.f(k)); });
     const base = h || pts[0], nr = pts.filter(p => Jun.meters(base, p) < Jun.FAR_M), key = nr.map(p => p.lat + ',' + p.lng).sort().join() + V.mode + !!h;
     if (nr.length && (fit || key !== lastFit)) { lastFit = key; map.fitBounds(L.latLngBounds((h && !past() ? [h, ...nr] : nr).map(p => [p.lat, p.lng])), { paddingTopLeft: [30, 30], paddingBottomRight: V.mode === 'map' ? [30, 190] : [30, 30], maxZoom: 16, animate: false }); }
@@ -140,8 +184,9 @@ window.NJ = (function () {
   NJ.cands = (i, list) => { if (NJ.on && items[i]) { if (list.length && open === sid(items[i])) { askPins = { id: open, list }; drawMap(); } } };
   function drawNext() {
     const el = $('#njNext'); if (!el) return;
-    const it = byId(focusId) || live()[0], st = it && !past() && lookNow().steps.find(s => s.id === sid(it)), i = items.indexOf(it);
-    el.innerHTML = !it ? `<b>${esc(nm())}の予定は${items.length ? '終わりました' : 'まだありません'}</b>` : `<p>${focusId && focusId !== (live()[0] && sid(live()[0])) ? it.no + '番目' : isToday() ? '次は' : esc(nm()) + 'の最初'}</p><b>${esc(it.name)}</b><p>${[fixed(it) ? it.time + ' から' : st ? '約' + Jun.toHM(st.start) : '', it.lat != null && here() && !past() ? fromMe() + km(Jun.meters(here(), it)) : '', it.addr].filter(Boolean).map(esc).join('・')}</p><div class="nj-go">${it.noPlace ? '' : `<a href="${esc(googleUrl(it))}" target="_blank" rel="noopener">Google マップで開く</a>${it.lat != null && korea(it) ? `<button type="button" data-n="naver" data-i="${i}">NAVER</button>` : ''}<a href="${esc(dirUrl(it, 'driving'))}" target="_blank" rel="noopener">🚗 経路</a><a href="${esc(dirUrl(it, 'transit'))}" target="_blank" rel="noopener">🚇 電車</a>`}<button type="button" data-n="show" data-id="${esc(sid(it))}">くわしく</button></div>`;
+    const f0 = byId(focusId), it = f0 && !hid(f0) ? f0 : live()[0], st = it && !past() && lookNow().steps.find(s => s.id === sid(it)), i = items.indexOf(it);
+    el.innerHTML = !it ? `<b>${!vis().length && items.length ? '出している予定はありません' : `${esc(nm())}の予定は${items.length ? '終わりました' : 'まだありません'}`}</b>` : `<p>${focusId && focusId !== (live()[0] && sid(live()[0])) ? it.no + '番目' : isToday() ? '次は' : esc(nm()) + 'の最初'}</p><b>${esc(it.name)}</b><p>${[fixed(it) ? it.time + ' から' : st ? '約' + Jun.toHM(st.start) : '', it.lat != null && here() && !past() ? fromMe() + km(Jun.meters(here(), it)) : '', it.addr].filter(Boolean).map(esc).join('・')}</p><div class="nj-go">${it.noPlace ? '' : `<a href="${esc(googleUrl(it))}" target="_blank" rel="noopener">Google マップで開く</a>${it.lat != null && korea(it) ? `<button type="button" data-n="naver" data-i="${i}">NAVER</button>` : ''}<a href="${esc(dirUrl(it, 'driving'))}" target="_blank" rel="noopener">🚗 経路</a><a href="${esc(dirUrl(it, 'transit'))}" target="_blank" rel="noopener">🚇 電車</a>`}<button type="button" data-n="show" data-id="${esc(sid(it))}">くわしく</button></div>`;
+    el.insertAdjacentHTML('beforeend', NJ.offNote());   // 「地図だけ」の時も、外している事を見せる
   }
   function sized(f) { f(); if (map) map.invalidateSize({ animate: false }); }
   function setMode(m) { V.mode = m; save(); drawMode(); sized(() => {}); drawMap(true); drawNext(); }
@@ -337,8 +382,8 @@ window.NJ = (function () {
   function typing(b) { if (b) drawCal(); sized(() => { $('#njType').hidden = !b; $('#njTypeBtn').setAttribute('aria-expanded', b); }); if (b) $('#njText').focus(); }
 
   // ---- お任せ順の案。［この順にする］まで何も変えない ----
-  const preItems = () => items.map(ji).map(x => pre.drop.includes(x.id) ? { ...x, status: 'skip' } : x);
-  function replan() { pre.drop = pre.drop.filter(id => byId(id)); preR = Jun.plan(preItems(), opt()); drawPre(); }
+  const preItems = () => seen().map(ji).map(x => pre.drop.includes(x.id) ? { ...x, status: 'skip' } : x);
+  function replan() { pre.drop = pre.drop.filter(id => byId(id) && !hid(byId(id))); preR = Jun.plan(preItems(), opt()); drawPre(); }
   function drawPre() {
     $('#njPre').hidden = !pre; if (!pre) return;
     const r = preR, L1 = r.steps.find(s => s.it.kind === 'lunch' && !s.it.time), cafe = r.steps.find(s => s.it.kind === 'cafe' && !s.it.time), nameOf = id => byId(id).name, no = new Map(items.map(x => [sid(x), x.no])), tips = [];
@@ -348,6 +393,7 @@ window.NJ = (function () {
     if (L1 && cafe) tips.push('カフェはランチの後にしました');
     r.steps.filter(s => s.late && toMin(s.it.time) > now()).forEach(s => tips.push(`「${s.it.name}」に約${s.late}分おくれそうです`));
     const skipped = live().filter(x => !r.steps.some(s => s.id === sid(x)) && !pre.drop.includes(sid(x))); if (skipped.length) tips.push(`位置がわからない・遠いので並び替えに入れていません: ${skipped.map(x => x.name).join('・')}`);
+    const bt = butsukaru(r.steps); if (bt.length) tips.push(`外している${offCal()}の ${bt.join('・')} の予定と重なりそうです`);
     const n = r.drop.length, all = n && n === r.steps.filter(s => !s.it.time).length;
     $('#njPre').innerHTML = `<div class="in"><h2>${isToday() ? '' : esc(dayName(day()) + ' ' + rel(day())) + 'の'}お任せ順の案</h2>${isToday() ? '' : '<p class="tip">朝10時に出る前提です</p>'}<p class="nums">${r.from.join('→') || '並べる予定がありません'}</p><div class="facts"><div>乗り物<b>${r.ridesBefore === r.rides ? r.rides : r.ridesBefore + '→' + r.rides}回</b></div><div>帰宅の見込み<b>${r.back == null ? '—' : '約' + Jun.toHM(r.back)}</b></div></div>` +
       (r.fits ? '' : `<div class="bad">${all ? `${Jun.toHM(r.backBy)}までに帰るのは難しそうです。` : `全部は回れません。最後の${n > 1 ? n + '件' : '店'}を外すと収まります(${r.drop.map(id => esc(nameOf(id))).join('・')}・帰宅 約${Jun.toHM(r.dropBack)})`}${all ? '' : '<div class="nj-go"><button type="button" data-n="drop">外して組み直す</button></div>'}</div>`) +
@@ -382,7 +428,7 @@ window.NJ = (function () {
     no: () => { pre = null; drawPre(); },
     yes: () => {
       const ids = preR.items.map(x => x.id), drop = pre.drop, used0 = B().used; pre = null; drawPre(); B().used = JSON.parse(JSON.stringify(on())); save();
-      reorder(ids.map(byId), 'この順にしました', () => { B().used = used0; save(); drop.forEach(id => { const i = items.indexOf(byId(id)); if (i >= 0 && visitOf(items[i])?.s === 'skip') setVisit(i, 'skip'); }); });
+      reorder(mazeru(ids.map(byId)), 'この順にしました', () => { B().used = used0; save(); drop.forEach(id => { const i = items.indexOf(byId(id)); if (i >= 0 && visitOf(items[i])?.s === 'skip') setVisit(i, 'skip'); }); });
       drop.forEach(id => { const i = items.indexOf(byId(id)); if (i >= 0 && !visitOf(items[i])) setVisit(i, 'skip'); });
       said = null; sized(() => drawPanel()); drawMap(true);
     },
@@ -394,7 +440,7 @@ window.NJ = (function () {
   function dayPop(b) {
     const p = $('#njDays'); p.hidden = !b; $('#njDate').setAttribute('aria-expanded', b); if (!b) return;
     const v = diff(day()), a = Math.abs(v) > 40 ? v - 7 : Math.min(-7, v - 3), n = Math.abs(v) > 40 ? 15 : Math.max(21, v + 3) - a + 1, all = loadDaily();
-    p.innerHTML = `<div class="dim" data-n="daysX"></div><div class="pop" role="dialog" aria-label="日を選ぶ"><label class="cal">📅 カレンダーから選ぶ<input type="date" id="njPick" aria-label="カレンダーから選ぶ" value="${day()}"></label><div class="dl">${Array.from({ length: n }, (_, i) => addDays(today(), a + i)).map(d => { const c = d === day() ? items.length : (all[d] || []).length; return `<a href="${esc(dailyHref(d))}" class="${d === today() ? 'td' : d < today() ? 'pa' : ''}"${d === day() ? ' aria-current="date"' : ''}><span>${dayName(d)}</span><b>${rel(d)}</b><small>${c ? c + '件' : ''}</small></a>`; }).join('')}</div></div>`;
+    p.innerHTML = `<div class="dim" data-n="daysX"></div><div class="pop" role="dialog" aria-label="日を選ぶ"><label class="cal">📅 カレンダーから選ぶ<input type="date" id="njPick" aria-label="カレンダーから選ぶ" value="${day()}"></label><div class="dl">${Array.from({ length: n }, (_, i) => addDays(today(), a + i)).map(d => { const c = d === day() ? vis().length : (all[d] || []).length; return `<a href="${esc(dailyHref(d))}" class="${d === today() ? 'td' : d < today() ? 'pa' : ''}"${d === day() ? ' aria-current="date"' : ''}><span>${dayName(d)}</span><b>${rel(d)}</b><small>${c ? c + '件' : ''}</small></a>`; }).join('')}</div></div>`;
     const dl = p.querySelector('.dl'), c = p.querySelector('[aria-current]'); if (c) dl.scrollTop = c.offsetTop - dl.offsetTop - 104;
     $('#njPick').onchange = e => { if (/^\d{4}-\d\d-\d\d$/.test(e.target.value) && e.target.value !== day()) location.href = dailyHref(e.target.value); };
   }
@@ -448,7 +494,9 @@ window.NJ = (function () {
         const to = rows.find(r => { const b = r.querySelector('.nj-row').getBoundingClientRect(); return cy != null && b.top + b.height / 2 >= cy; });
         card.classList.remove('nj-drag'); card.style.transform = ''; stopClick = true; setTimeout(() => { stopClick = false; }, 60);
         if (cy == null || e.type === 'pointercancel') return;
-        const it = byId(id), arr = items.filter(z => z !== it), last = rows.at(-1); arr.splice(to ? arr.indexOf(byId(to.dataset.id)) : last ? arr.indexOf(byId(last.dataset.id)) + 1 : 0, 0, it);
+        const it = byId(id), last = rows.at(-1); let arr = items.filter(z => z !== it);
+        if (gone().length) { const s = seen(), k = last ? s.indexOf(byId(last.dataset.id)) + 1 : 0; arr = dropBefore(it, to ? byId(to.dataset.id) : last ? s.slice(k).find(z => z !== it) : s.find(z => z !== it)); }
+        else arr.splice(to ? arr.indexOf(byId(to.dataset.id)) : last ? arr.indexOf(byId(last.dataset.id)) + 1 : 0, 0, it);
         if (arr.every((z, i) => z === items[i])) return;
         reorder(arr, `「${it.name}」を動かしました`);
       } else if (kind === 'swipe') {
@@ -475,6 +523,8 @@ window.NJ = (function () {
       <div id="njBubble" hidden></div><div id="njLabels" hidden></div><button type="button" id="njPlan"></button><div id="njPlanSub"></div>`;
     $('#panel').append(d);
     const two = document.createElement('div'); two.id = 'njTop'; two.append($('#pAdd'), $('#gcalBar')); $('#panel').prepend(two);   // 今までの2つを1行に
+    two.insertAdjacentHTML('afterend', `<div id="njKiri" role="group" aria-label="一覧に出すカレンダー"><span class="t">出す予定</span>${KIRI.map(c => `<button type="button" class="${calClass(c)}" data-c="${c}"></button>`).join('')}<div id="njOff" role="status" hidden></div></div>`);
+    $('#njKiri').onclick = e => { const b = e.target.closest('[data-c]'); if (b) kiri(b.dataset.c); };
     $('#map').insertAdjacentHTML('beforeend', '<div id="njNext"></div>'); L.DomEvent.disableClickPropagation($('#njNext'));
     document.body.insertAdjacentHTML('beforeend', '<div id="njPre" role="dialog" aria-label="お任せ順の案" hidden></div>');
     $('#njModes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
