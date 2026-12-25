@@ -719,6 +719,7 @@
   .ee-c[aria-pressed="true"] { font-weight: 700; }
   .ee-link { width: 100%; min-height: 48px; margin-top: 8px; border: 0; border-radius: 12px; background: #1a73e8; color: #fff; font-weight: 700 !important; }
 </style>
+<link rel="stylesheet" href="nichijo/gamen.css">
 </head>
 <body>
 <header>
@@ -917,6 +918,10 @@
     <div class="row"><button type="button" data-act="close">やめる</button></div>
   </div>
 </div>
+<!-- 日常の新しい画面(2026-12-25)。読めない時は今までの横カードのまま動く -->
+<script src="nichijo/order.js"></script>
+<script src="nichijo/kiku.js"></script>
+<script src="nichijo/gamen.js"></script>
 <script>
 // 旅行の一覧 data/trips.json と、旅行ごとの data/trips/<id>/day1.json, day2.json … を読む。
 // ?trip=<id>&day=day2 で開くとその旅行のその日。前のリンク(?day=day2 だけ)は、ふつうに開いた時と同じ旅行を出す。
@@ -1189,7 +1194,7 @@ async function pushVisit(it, date, v) {
 function refreshVisits() {
   // 見ていたカードが「済んだ」で右へ移った時は、同じ場所に来た次のカードを選ぶ。そうでなければ、見ていたカードのまま
   const box = $('#cards'), pos = [...box.querySelectorAll('.card[data-i]')].findIndex(c => +c.dataset.i === active);
-  let keep = active;
+  let keep = Math.min(active, items.length - 1);   // 消した直後は、見ていた番号の予定がもうないことがある
   renderCards();
   const ord = cardOrder();
   if (DAILY && keep >= 0 && pos >= 0 && ord.indexOf(keep) !== pos && visitOf(items[keep])) keep = ord[Math.min(pos, ord.length - 1)];
@@ -1499,11 +1504,16 @@ function addLocateButton() {
 function cardOrder() {
   const idx = items.map((_, i) => i);
   if (!DAILY) return idx;
+  if (window.NJ?.on) return NJ.order();   // 縦の一覧は並べた順のまま(済んだ予定だけ下)
   const v = loadVisits(), st = i => v[visitId(data.date, items[i])]?.s || '';
   const due = i => !st(i) && pastDue(items[i]);   // 始まりを過ぎて、まだ押していない予定は「次の予定」のあと(12/19)
   return [...idx.filter(i => !st(i) && !due(i)), ...idx.filter(due), ...idx.filter(i => st(i) === 'skip'), ...idx.filter(i => st(i) && st(i) !== 'skip')];   // これから → 過ぎた(行けた?) → 保留 → 行けた
 }
 function renderCards() {
+  renderCardsIn();
+  window.NJ?.after();   // 新しい画面の時だけ、カードを縦の行に包む
+}
+function renderCardsIn() {
   if (!items.length && DAILY) {
     $('#cards').innerHTML = `<article class="card empty-card on" role="listitem">
       <div class="name">${esc(dailyLabel(data.date))}の行きたい場所</div>
@@ -1592,6 +1602,7 @@ function setActive(i, { scroll = false, fly = true } = {}) {
     active = i;
     if (fly) focus(i);
   }
+  if (window.NJ?.on) { NJ.active(i, scroll); return; }
   if (scroll) {
     const card = document.querySelector(`.card[data-i="${i}"]`);
     const box = $('#cards');
@@ -2301,7 +2312,7 @@ async function swapCal(i) {
     if (r?.htmlLink) it.link = r.htmlLink;
     if (id !== oldId) {   // iPhone のカレンダーは移すと id が変わることがある
       const a = 'g:' + oldId, b = 'g:' + id;
-      it.id = b; items.forEach(x => { if (x.after === a) x.after = b; });
+      it.id = b; items.forEach(x => { if (x.after === a) x.after = b; }); window.NJ?.moved(a, b);
       const h = loadCandHide(); if (h[oldId]) { h[id] = h[oldId]; delete h[oldId]; saveCandHide(h); }
     }
     // 元のカレンダーに残っていないか(ここで見つかったら、二重)
@@ -2319,6 +2330,7 @@ async function swapCal(i) {
   it.moving = false; recheckSig = null;
   if (ok && !$('#planner').hidden) plDirty = true;
   btns().forEach(b => { const t = document.createElement('template'); t.innerHTML = calBadgeHtml(it, i).trim(); b.replaceWith(t.content.firstChild); });
+  if (ok) window.NJ?.redraw();   // 日常の一覧の「個人・ファミリー」の字も変える
   return ok;
 }
 function setupDailyAdd() {
@@ -2607,6 +2619,7 @@ function stockMatch(e, F) {
 }
 function renderStockList() {
   updateStockFilters();
+  window.NJ?.stockTop?.();
   const q = $('#stockQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean), F = stockFilterOf(), near = $('#stockS').value === 'near';
   const hit = e => q.every(w => { const mt = stockMeta(e); return `${e.n} ${e.a} ${e.s || ''} ${e.m} ${mt.city} ${mt.genres.join(' ')} ${STOCK_COUNTRY[mt.country] || ''}`.toLowerCase().includes(w); });
   const list = stock.map((e, k) => ({ e, k }))
@@ -2722,6 +2735,7 @@ function pickStock(e) {
     location.href = dailyHref(day) + (STOCK_TAB ? '&stock=1' : '');
     return;
   }
+  if (window.NJ?.takeStock?.(e)) return;   // 位置の分かる店は、そのままこの日へ
   const sheet = $('#findSheet');
   $('#stockSheet').hidden = true;
   delete sheet.dataset.assign; delete sheet.dataset.here; sheet.classList.remove('assign');
@@ -2992,7 +3006,19 @@ function gcalDisconnect() {
   if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(() => {});
   location.reload();
 }
+// ---- カレンダーへの書き込みの元栓(2026-12-25) ----
+// false の間は、Google にも iPhone のカレンダーにも何も書かない(読むだけ)。書き込みは全部 gapi を通るので、ここ1か所で止まる。
+// 止めた分は window.__calWrites に残る。見本(手元の写し)で動かす時だけ window.__calCopy が代わりに答える
+const CAL_WRITE = false;
+function calStopped(path, opt) {
+  const w = { path, method: opt.method, body: opt.body || '' };
+  (window.__calWrites = window.__calWrites || []).push(w);
+  if (window.__calCopy) return window.__calCopy(path, opt);
+  setTimeout(() => toast('この版はカレンダーに書きません(試しの間は止めています)'), 60);
+  throw Object.assign(new Error('write-off'), { off: true });
+}
 async function gapi(path, opt = {}) {
+  if (!CAL_WRITE && (opt.method || 'GET') !== 'GET') return calStopped(path, opt);
   if (IN_APP && !(await appGFirst)) {
     try { return await appAsk({ path, method: opt.method || 'GET', body: opt.body || '' }); }
     catch (e) { const m = String(e && e.message || e); throw Object.assign(new Error(m), { auth: /auth/.test(m) }); }
@@ -3364,6 +3390,7 @@ function drawAskList(box) {
     ? found.map((r, k) => candSw(`${i}:${k}`, `<a href="#" class="cand${k ? '' : ' top'}" data-cand="${i}:${k}">${candBadge(r, k, found)}<b>${esc(r.name)}</b><small>${esc(candSub(r))}${me ? `・約${(meters({ lat: me[0], lng: me[1] }, r) / 1000).toFixed(1)}km` : ''}</small></a>`)).join('')
       + '<small class="cand-tip">いらない候補は、左にスワイプか長押しで消せます</small>'
     : `<small>地図の上では見つかりませんでした。「ほかを探す」で名前を変えて探せます</small><a class="cand" href="${esc(mapSearchUrl(askQuery(it)))}" target="_blank" rel="noopener"><b>🔎 Google マップで探す</b></a>`;
+  window.NJ?.cands(i, found);
 }
 const candSw = (ik, inner) => `<div class="cand-sw" data-candsw="${ik}"><button type="button" class="cand-del" data-canddel="${ik}" tabindex="-1">削除</button>${inner}</div>`;
 // 場所を入れる前の確かめ(2026-12-05 Takuさん「候補をタップした瞬間に予定へ入ってしまう」)。
@@ -3508,7 +3535,7 @@ function bindAskPlaces() {
     const a = e.target.closest('[data-cand], [data-askmore], [data-asknone]');
     if (!a) {
       if (DAILY && e.target.closest('[data-big]')) { openPlanner(null); return; }
-      if (!DAILY || e.target.closest('a, button, input, select, textarea')) return;
+      if (!DAILY || window.NJ?.on || e.target.closest('a, button, input, select, textarea')) return;   // 縦の一覧では行を開くだけ
       const card = e.target.closest('.card');
       if (card) openPlanner(card.dataset.i != null ? +card.dataset.i : null);
       return;
@@ -3691,6 +3718,7 @@ function drawPlMe() {
   if (!$('#planner').hidden && plSel == null) drawPlannerMap(true);
 }
 function drawPlannerMap(fit) {
+  if (!plLayer) return;   // 大きな1日の予定をまだ一度も開いていない時(日常の一覧から消した時)
   plLayer.clearLayers();
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#e8590c';
   const pts = [], selPts = [];
@@ -3843,42 +3871,22 @@ function setupPlDrag() {
     h.addEventListener('pointercancel', up, { once: true });
   });
 }
+// 並べかえは順番だけ(2026-12-25)。時刻・「◯◯のあと」・カレンダーは変えない(前は時刻も書きかえていた。戻す時は git の 7a08e56 の moveItem)
 async function moveItem(from, to) {
   const arr = items.slice(), [moved] = arr.splice(from, 1);
   arr.splice(to, 0, moved);
-  if (moved.gcal && !moved.canWrite) { toast('読むだけのカレンダーの予定は動かせません'); return; }
-  const changed = [];
-  arr.forEach((x, k) => {
-    // 時刻の決まった予定(「◯◯のあと」でないもの)は、そのまま。時間なしの予定は、並べた順を「◯◯のあと」で覚える
-    // (2026-11-22 時間なしどうしを入れかえても覚えず、開き直すと元の順に戻っていた)
-    if (x !== moved && !x.after && x.time) return;
-    const prev = arr[k - 1], next = arr[k + 1];
-    const after = prev ? String(prev.id) : '';
-    // 前の予定が時間なしの時は、今の時刻を消さない(記録した時刻 12:07 が消えていた)
-    const time = prev ? (endOf(prev) || x.time) : (next?.time && x.time ? toHM(toMin(next.time) - 60) : x.time)   /* 時間なしの予定に、仮の時刻を付けない */;
-    if (x.after !== after || x.time !== time) {
-      x.after = after; x.time = time; x.t0 = time; if (time) x.end = toHM(toMin(time) + 60);
-      changed.push(x);
-    }
-  });
-  for (const x of changed) {
-    try {
-      if (x.gcal) {
-        if (!x.canWrite) continue;
-        x.pp = { ...(x.pp || {}), after: x.after };
-        const body = { extendedProperties: { private: x.pp } };
-        if (x.time) { body.start = { dateTime: `${data.date}T${x.time}:00+09:00`, timeZone: 'Asia/Tokyo' }; body.end = { dateTime: `${data.date}T${x.end}:00+09:00`, timeZone: 'Asia/Tokyo' }; }
-        await gapi(`calendars/${encodeURIComponent(x.calId)}/events/${encodeURIComponent(x.eventId)}`, { method: 'PATCH', body: JSON.stringify(body) });
-      } else {
-        const all = loadDaily(), e = (all[data.date] || []).find(o => String(o.id) === String(x.id));
-        if (e) { e.after = x.after; e.time = x.time; saveDaily(all); }
-      }
-    } catch (err) { toast('カレンダーに書けませんでした'); }
-  }
+  if (moved.time && !timeLabel(moved)) toast('時刻の決まった予定は、時刻の順に並びます(時刻は長押しで直せます)');
+  setOrder(arr);
+}
+function setOrder(arr) {
+  const fix = it => it.time && !timeLabel(it), ts = arr.filter(fix).sort((a, b) => a.time.localeCompare(b.time));
+  arr = arr.map(it => fix(it) ? ts.shift() : it);   // 時刻の決まった予定どうしは、いつも時刻の順
+  saveOrder(arr);
   items.splice(0, items.length, ...arr);
   sortDay(items);
   plDirty = true; plCands = {}; plSel = null;
-  renderPlanner(false);
+  if (!$('#planner').hidden) renderPlanner(false);
+  window.NJ?.redraw();
 }
 // ---- 左にスワイプで予定を消す(2026-12-05 Taku「iPhone のよくある形に」・消し方は B) ----
 // ・ふつうの予定: 確かめずにすぐ隠し、下に5秒「元に戻す」。5秒たってから本当に消す(続けて消しても1件ずつ戻せる)
@@ -3993,7 +4001,7 @@ function hideAndDelete(it, undo) {
   items.splice(at, 1);
   sortDay(items);
   plDirty = true; plCands = {}; plSel = null;
-  renderPlanner(false);
+  renderPlanner(false); window.NJ?.redraw();
   if (!undo) { reallyDelete(it); return; }
   const bar = document.createElement('div');
   bar.className = 'undo-bar';
@@ -4002,7 +4010,7 @@ function hideAndDelete(it, undo) {
   p.timer = setTimeout(() => { dropPending(p); reallyDelete(it); }, DEL_WAIT);
   bar.querySelector('button').addEventListener('click', () => {
     clearTimeout(p.timer); dropPending(p);
-    items.push(it); sortDay(items); plCands = {}; renderPlanner(false);
+    items.push(it); sortDay(items); plCands = {}; renderPlanner(false); window.NJ?.redraw();
     toast(`「${it.name}」を戻しました`);
   });
   pendingDels.push(p);
@@ -4018,7 +4026,7 @@ async function reallyDelete(it) {
     const all = loadDaily(), day = data.date;
     all[day] = (all[day] || []).filter(x => x.id !== it.id);
     if (!all[day].length) delete all[day];
-    if (!saveDaily(all)) { delMsg(`「${it.name}」を消せませんでした`); if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); } }
+    if (!saveDaily(all)) { delMsg(`「${it.name}」を消せませんでした`); if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); window.NJ?.redraw(); } }
     return;
   }
   try {
@@ -4028,7 +4036,7 @@ async function reallyDelete(it) {
   } catch (err) {
     if (/gcal (404|410)/.test(err.message)) return;   // もうない(ほかの所で消えた)= 消せたのと同じ
     delMsg(err.auth ? `カレンダーとのつながりが切れたので、「${it.name}」を消せませんでした` : `「${it.name}」を消せませんでした。カレンダーに残っています`);
-    if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); }
+    if (!items.includes(it)) { items.push(it); sortDay(items); plCands = {}; if (!$('#planner').hidden) renderPlanner(false); window.NJ?.redraw(); }
   }
 }
 // 待っている分をその場で消す(画面を閉じた・アプリを離れた・ページを離れた時)
@@ -4101,7 +4109,7 @@ async function gcalAdd(date, entry, calId, opt = {}) {
   }
   if (opt.after) ev.extendedProperties = { private: { ...(ev.extendedProperties?.private || {}), after: opt.after } };
   if (time) {
-    const end = toHM(toMin(time) + 60);
+    const end = opt.end || toHM(toMin(time) + 60);
     ev.start = { dateTime: `${date}T${time}:00+09:00`, timeZone: 'Asia/Tokyo' };
     ev.end = { dateTime: `${end < time ? addDays(date, 1) : date}T${end}:00+09:00`, timeZone: 'Asia/Tokyo' };
   } else { ev.start = { date }; ev.end = { date: addDays(date, 1) }; }
@@ -4118,6 +4126,27 @@ function gcalBarHtml(state) {
 }
 
 // 時間のある予定を時刻の順に、時間なしはあと。印の番号は場所のある予定だけに振り直す
+// ---- 並べた順番(2026-12-25) ----
+// ≡ で動かした順は、時刻もカレンダーも変えずに、この端末の daily-order にだけ覚える: { 日付: [[予定の id, その時の時刻], …] }
+// 覚えたあとに時刻が変わった予定は、覚えた順を使わず時刻の順に入れ直す。この鍵を消せば前の並びに戻る
+const ORDER_KEY = 'daily-order';
+let orderDate = '';
+function loadOrder() { try { const v = JSON.parse(store('localStorage', ORDER_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
+function saveOrder(list) {
+  const all = loadOrder();
+  if (list) all[orderDate] = list.map(it => [String(it.id), it.time || '']); else delete all[orderDate];
+  const old = addDays(todayStr(), -90);
+  Object.keys(all).forEach(d => { if (d < old) delete all[d]; });
+  store('localStorage', ORDER_KEY, JSON.stringify(all));
+}
+function applyOrder(list) {
+  const saved = orderDate && loadOrder()[orderDate];
+  if (!Array.isArray(saved)) return list;
+  const at = new Map(saved.map(([id, t], k) => [id + '|' + t, k])), pos = it => at.get(String(it.id) + '|' + (it.time || ''));
+  const out = list.filter(it => pos(it) != null).sort((a, b) => pos(a) - pos(b));
+  list.forEach((it, k) => { if (pos(it) == null) out.splice(k ? out.indexOf(list[k - 1]) + 1 : 0, 0, it); });
+  return out;
+}
 function sortDay(list) {
   const byTime = (a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || (a.time || '').localeCompare(b.time || '');
   const keys = new Set(list.map(it => String(it.id)));
@@ -4130,7 +4159,7 @@ function sortDay(list) {
   };
   list.filter(it => !isChild(it)).sort(byTime).forEach(walk);
   list.filter(it => !seen.has(it)).forEach(it => out.push(it));   // 念のため(輪になった時など)
-  list.splice(0, list.length, ...out);
+  list.splice(0, list.length, ...(DAILY ? applyOrder(out) : out));
   let no = 0;
   // 日常は全部の予定に番号(2026-11-22 Taku「済んだものは緑の番号、残りは赤の番号」)。旅行は地図に印のある所だけ
   list.forEach(it => { delete it.no; if (DAILY || it.lat != null) it.no = ++no; });
@@ -4163,6 +4192,7 @@ async function setupDaily() {
     const v = e.target.value;
     if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v !== date) location.href = dailyHref(v);
   });
+  orderDate = date;
   items = sortDay(dailyItems(date));
   bindAskPlaces();
   setupPlanner();
@@ -4822,7 +4852,7 @@ function qaMic() {
 // 入れる枠の「どの日」: 月の画面は選んだ日、日常・旅行はいま見ている日
 const qaDay = () => (MONTH ? mSel : data && data.date) || todayStr();
 function qaOpen() {
-  if (IN_APP) {
+  if (IN_APP && CAL_WRITE) {   // アプリの入れる画面は iPhone のカレンダーに直に書くので、書き込みを止めている間は開かない
     appAsk({ path: 'add', body: JSON.stringify({ day: qaDay() }) })
       .catch(() => toast('下の「入れる」から入れてください(アプリを新しくすると、このボタンでも開きます)'));
     return;
@@ -4871,6 +4901,8 @@ function setupMonth() {
   $('#mGrid').addEventListener('click', e => {
     const b = e.target.closest('button.m-day'); if (!b) return;
     mSel = b.dataset.k; monthRender();
+    // 旅行で見ていて、その日に旅行があれば、旅行の画面を開く(2026-12-25)
+    if (!EMBED && mKind === 'trip' && mTripsOn(mSel).length) { location.href = mTripHref(mTripsOn(mSel)[0], mSel); return; }
     // 埋めこみ: 押した日をアプリへ(これから入れる予定の日がその日に変わる)
     if (EMBED) { if (IN_APP) appAsk({ path: 'pickDay', method: 'POST', body: JSON.stringify({ day: mSel }) }).catch(() => {}); return; }
     if (window.innerWidth < 1040) $('#mPanel').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
@@ -4986,7 +5018,7 @@ async function setupTrip() {
 async function main() {
   await evKindsReady;   // 予定の種類と色の表(小さいファイル。読めなくても先へ進む)
   if (gcalCatchReturn()) return;  // Google のログインから戻ってきた時は、見ていた日を開き直す
-  if (Q.get('mode') === 'month') { setupMonth(); return; }   // 月の画面は地図を使わない
+  if (Q.get('mode') === 'month') { setupMonth(); window.NJ?.tabs('month'); return; }   // 月の画面は地図を使わない
   setupAddSheet(); setupQuickAdd();
   setupTools();
   trips = await loadTrips();
@@ -4996,7 +5028,7 @@ async function main() {
   const mode = Q.get('mode') || (TRIP_PARAM || DAY_PARAM ? 'trip' : null) ||
                (tripToday ? 'trip' : null) || store('localStorage', MODE_KEY) || 'daily';
   if (mode === 'daily' && (await setupDaily()) === false) return;   // 取り込んだ予定の日へ開き直す時
-  setupModeTabs();
+  setupModeTabs(); window.NJ?.tabs(DAILY ? 'daily' : 'trip');
   store('sessionStorage', 'last-mode', DAILY ? 'daily' : 'trip');   // 月の画面が「その前に見ていた方」に合わせるため
   if (!DAILY && !(await setupTrip())) return;
 
@@ -5041,6 +5073,7 @@ async function main() {
     markers[i] = m;
   });
 
+  if (DAILY && window.NJ) { try { NJ.start(); } catch (e) { console.error(e); NJ.stop(); } }
   renderCards();
   $('#dots').innerHTML = items.map(() => '<span></span>').join('');
   refreshVisits();
@@ -5064,6 +5097,7 @@ async function main() {
   const box = $('#cards');
   let st;
   const pick = () => {
+    if (window.NJ?.on) return;   // 縦の一覧では、送っても選び直さない
     const cards = [...box.querySelectorAll('.card')];
     const x = box.scrollLeft;
     let best = 0, bestD = Infinity;
@@ -5118,13 +5152,14 @@ async function main() {
   // 日常で「今」の予定がもう済んでいる時は、いちばん左(これから行く最初の予定)を出す
   const first = cardOrder()[0] ?? 0;
   const start = DAILY && items[n.idx] && visitOf(items[n.idx]) ? first : n.idx;
-  if (n.isDay && items.length) setActive(start, { scroll: true, fly: false }), focus(start);
+  if (window.NJ?.on) { setActive(n.isDay ? start : first, { fly: false }); NJ.fit(); }
+  else if (n.isDay && items.length) setActive(start, { scroll: true, fly: false }), focus(start);
   else setActive(first, { fly: false });
 }
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-23-voice-place';
+const BUILD = '2026-12-25-nichijo';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

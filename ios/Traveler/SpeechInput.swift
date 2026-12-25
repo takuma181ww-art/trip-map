@@ -1,6 +1,7 @@
 import Foundation
 import Speech
 import AVFoundation
+import Combine
 
 /// 予定を声で入れる(2026-12-11 Taku「予定を入れる赤いボタン・音声入力と打ち込みの両方」)。
 /// 押すと聞き始め、話した言葉をそのまま欄に出す。もう一度押す・2秒だまる・1分たつ、で止める。
@@ -108,5 +109,48 @@ final class SpeechInput: ObservableObject {
         }
         guard speech else { return false }
         return await AVAudioApplication.requestRecordPermission()
+    }
+}
+
+/// 日常の画面(ページ)の「🎤 話して入れる」から呼ばれる(2026-12-25)。聞き取りは上の SpeechInput のまま。
+/// 言葉がなくても・許可がなくても、必ず1回だけ {text, problem} を返す(ページが黙って止まらないように)
+@MainActor
+final class PageVoice {
+    static let shared = PageVoice()
+    typealias Reply = @MainActor @Sendable (Any?, String?) -> Void
+    private let voice = SpeechInput()
+    private var reply: Reply?
+    private var watch: AnyCancellable?
+    private var starting: Task<Void, Never>?
+    private var turn = 0   // 何回目の頼みか。止めた後に遅れて始まった分を見分ける
+
+    func listen(_ done: @escaping Reply) {
+        guard reply == nil else { done(nil, "busy"); return }
+        reply = done
+        turn += 1
+        let mine = turn, before = starting
+        starting = Task {
+            await before?.value          // 前の許可の窓がまだ出ていたら、それが済んでから
+            guard mine == turn, reply != nil else { return }
+            voice.text = ""
+            await voice.start()
+            guard mine == turn, reply != nil else { voice.stop(); return }   // 許可の窓の間に止めた時は、聞き始めない
+            watch = voice.$listening.first { !$0 }.sink { [weak self] _ in
+                Task { @MainActor in if self?.turn == mine { self?.finish() } }
+            }
+        }
+    }
+
+    /// 聞いている途中なら、そこまでの言葉を返す。まだ許可の窓が出ている間なら、待たずにすぐ空で返す
+    func stop() {
+        guard reply != nil else { return }
+        if voice.listening { voice.stop() } else { voice.text = ""; voice.problem = nil; finish() }
+    }
+
+    private func finish() {
+        guard let done = reply else { return }
+        reply = nil
+        watch = nil
+        done(["text": voice.text.trimmingCharacters(in: .whitespacesAndNewlines), "problem": voice.problem ?? ""], nil)
     }
 }

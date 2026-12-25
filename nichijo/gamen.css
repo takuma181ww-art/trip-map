@@ -1,0 +1,93 @@
+/* 日常の新しい画面(2026-12-25)。body.nj の時だけ効く。下のタブ(#njTabs)だけは旅行・月の画面(Safari)でも使う */
+:root { --nj-f:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif; --nj-btn:#c94a06; --nj-red:#d0271d; --nj-green:#2b8a3e; --nj-off:#7c7c83; --nj-other:#1d5fbf; --nj-otherBg:#e3edfb; --nj-tab:calc(59px + env(safe-area-inset-bottom,0px)); }
+@media (prefers-color-scheme:dark) { :root:not([data-theme="light"]) { --nj-red:#d9362b; --nj-green:#37a34f; --nj-off:#6a6a70; --nj-other:#3f7fdc; --nj-otherBg:#1b2a40; } }
+[id^=nj][hidden], .nj [hidden] { display:none !important; }
+/* 前の形の部品のうち、同じ働きの物が新しい形にあるので隠す物(DOM は残す) */
+.nj #dayTitle, .nj #days, .nj #dots, .nj .card-head::after, .nj.nj-tabbed #modeTabs { display:none !important; }
+.nj:not([data-day=today]) #nowBtn { display:none; }
+.nj header { position:relative; z-index:1500; gap:6px 8px; padding:calc(env(safe-area-inset-top,0px) + 4px) 12px 6px; }
+.nj #modeTabs { flex-basis:100%; order:-1; }
+.nj[data-day=other] header { background:var(--nj-otherBg); }
+#njDate { flex:none; height:44px; padding:0 12px; border:0; border-radius:12px; background:var(--chip); color:var(--text); font:600 16px/1 var(--nj-f); white-space:nowrap; font-variant-numeric:tabular-nums; cursor:pointer; }
+.nj[data-day=other] #njDate { background:var(--nj-other); color:#fff; } .nj[data-day=past] #njDate { background:var(--nj-off); color:#fff; }
+#njBack { height:44px; line-height:44px; color:var(--accent); font-weight:700; font-size:14px; white-space:nowrap; text-decoration:none; }
+.nj #nowBtn { margin-left:auto; } .nj:not([data-day=today]) #toolBtn { margin-left:auto; }
+#njModes { flex:1 0 100%; display:flex; background:var(--chip); border-radius:10px; padding:2px; }
+#njModes button { flex:1; height:36px; border:0; border-radius:8px; background:none; font:600 14px/1 var(--nj-f); color:var(--sub); cursor:pointer; }
+#njModes button[aria-pressed=true] { background:var(--card); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.18); }
+#njDays .dim { position:fixed; inset:0; background:rgba(0,0,0,.28); }
+#njDays .pop { position:absolute; left:10px; top:calc(env(safe-area-inset-top,0px) + 52px); width:min(330px,calc(100vw - 20px)); background:var(--card); border-radius:16px; box-shadow:0 10px 34px rgba(0,0,0,.35); overflow:hidden; display:flex; flex-direction:column; max-height:60dvh; }
+#njDays .cal { position:relative; flex:none; display:flex; align-items:center; min-height:50px; padding:0 16px; font-weight:700; color:var(--accent); border-bottom:1px solid var(--line); } #njDays .cal input { position:absolute; inset:0; width:100%; height:100%; opacity:0; border:0; padding:0; font-size:16px; }
+#njDays .dl { overflow-y:auto; overscroll-behavior:contain; } #njDays .dl a { display:flex; align-items:center; gap:10px; min-height:48px; padding:0 16px; border-bottom:1px solid var(--line); color:var(--text); text-decoration:none; font-variant-numeric:tabular-nums; }
+#njDays .dl span { width:92px; } #njDays .dl b { flex:1; } #njDays .dl small { color:var(--sub); font-size:13px; } #njDays .dl .pa,#njDays .dl .pa b { color:var(--sub); font-weight:500; } #njDays .dl .td b { color:var(--accent); } #njDays .dl [aria-current] { background:var(--nj-otherBg); box-shadow:inset 5px 0 0 var(--nj-other); }
+/* 地図と予定の広さ */
+body.nj #map { flex:1 1 0; min-height:0; } body.nj #panel { flex:1.7 1 0; min-height:0; }
+body.nj[data-nj=map] #panel, body.nj[data-nj=list] #map { display:none; }
+#njNext { display:none; } body.nj[data-nj=map] #njNext { display:block; position:absolute; z-index:1000; left:10px; right:10px; bottom:26px; background:var(--card); color:var(--text); border-radius:14px; padding:12px; box-shadow:0 6px 20px rgba(0,0,0,.25); font:16px/1.4 -apple-system,"Hiragino Sans",sans-serif; cursor:default; }
+#njNext b { display:block; font-size:18px; } #njNext p { margin:2px 0 8px; font-size:13px; color:var(--sub); }
+.nj #map .pin { background:var(--nj-btn); color:#fff; border:2px solid #fff; } .nj #map .pin.done { background:var(--nj-green); } .nj #map .pin.skip { background:var(--nj-off); } .nj #map .pin.nj-abc { background:#1d5fbf; border-radius:8px; } .nj #map .pin.nj-homepin { background:#2b2b2f; }
+.nj #map .pin.on { transform:scale(1.2); box-shadow:0 0 0 2px var(--nj-btn),0 2px 6px rgba(0,0,0,.4); }
+/* 縦の一覧 */
+body.nj #cards { display:block; overflow-x:hidden; overflow-y:auto; scroll-snap-type:none; padding:0 0 10px; overscroll-behavior:contain; }
+body.nj #cards .card { display:block; width:auto; margin:0; padding:0; border:0; border-bottom:1px solid var(--line); border-radius:0; box-shadow:none; overflow:visible; position:relative; background:var(--card); }
+body.nj #cards .card.kinded { box-shadow:none; padding:0; } body.nj #cards .card.kinded .nj-face { box-shadow:inset 5px 0 0 var(--kind); }
+#njTop { display:flex; gap:8px; align-items:center; padding:6px 12px; flex:none; }
+.nj #pAdd { flex:none; width:auto; min-height:44px; height:44px; margin:0; padding:0 14px; font-size:15px; border-radius:12px; box-shadow:none; }
+.nj #gcalBar { flex:1 1 0; min-width:0; min-height:44px; margin:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nj-row { position:relative; overflow:hidden; background:var(--nj-red); }
+.nj-del { position:absolute; right:0; top:0; bottom:0; width:92px; border:0; background:none; color:#fff; font:700 16px/1 var(--nj-f); }
+.nj-face { position:relative; background:var(--card); display:flex; align-items:center; gap:10px; min-height:56px; padding:6px 4px 6px 12px; touch-action:pan-y; user-select:none; -webkit-user-select:none; transition:transform .18s; }
+.nj-drag { z-index:5; box-shadow:0 8px 20px rgba(0,0,0,.3) !important; } .nj-drag .nj-face,.nj-row.swipe .nj-face { transition:none; }
+.nj-no { flex:none; width:28px; height:28px; border-radius:50%; background:var(--nj-btn); color:#fff; display:grid; place-items:center; font-weight:700; font-size:14px; }
+.done .nj-no { background:var(--nj-green); } .skip .nj-no { background:var(--nj-off); }
+.nj-mid { flex:1; min-width:0; border:0; background:none; color:var(--text); padding:0; font:inherit; text-align:left; align-self:stretch; display:flex; flex-direction:column; justify-content:center; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.nj-mid b { font-size:16px; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; } .nj-open .nj-mid b { white-space:normal; }
+.nj-mid span { font-size:13px; line-height:1.4; color:var(--sub); font-variant-numeric:tabular-nums; } .nj-mid span span { font-weight:700; } .nj-mid .late { color:var(--nj-red); } .nj-mid .ask { color:var(--accent); }
+.done .nj-mid b,.skip .nj-mid b { color:var(--sub); font-weight:500; }
+.nj-grip { flex:none; width:46px; height:44px; font-size:22px; color:var(--sub); touch-action:none; display:grid; place-items:center; cursor:grab; }
+.nj-more { display:none; padding:4px 14px 14px 16px; } .nj-open .nj-more { display:block; } .nj-open .nj-row { border-bottom:1px dashed var(--line); }
+.nj-more .card-head { flex-wrap:wrap; } .nj-more .card-head .num, .nj-more .card-head .time { display:none !important; } .nj-more .name { display:flex; flex-wrap:wrap; align-items:center; gap:6px; } .nj-more .name:empty { display:none; } .nj-more .name [data-calswap] { min-height:44px; padding:0 14px; }
+.nj-go { display:flex; gap:6px; flex-wrap:wrap; align-items:center; } .nj-tools { margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+.nj-go a,.nj-go button { display:inline-flex; align-items:center; min-height:40px; padding:0 11px; border:0; border-radius:10px; background:var(--chip); color:var(--text) !important; text-decoration:none; font:600 14px/1.2 var(--nj-f); cursor:pointer; }
+.nj-go label { font-size:13px; color:var(--sub); } .nj-go select { height:40px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:16px; max-width:150px; }
+.nj-auto { display:flex; align-items:center; gap:8px; padding:0 12px 8px 50px; font-size:13px; color:var(--sub); } .nj-auto span { min-width:0; } .nj-auto button { min-height:36px; padding:0 12px; border:0; border-radius:8px; background:var(--chip); font:600 14px/1 var(--nj-f); color:var(--text); flex:none; }
+.nj-cands { padding:4px 12px 10px 50px; } .nj-cands p { margin:0 0 4px; font-size:13px; color:var(--sub); }
+.nj-cand { display:flex; align-items:center; gap:8px; width:100%; text-align:left; padding:6px 0; min-height:46px; border:0; border-top:1px solid var(--line); background:none; color:var(--text); font:15px/1.4 var(--nj-f); }
+.nj-cand i { flex:none; width:24px; height:24px; border-radius:7px; background:#1d5fbf; color:#fff; font:700 13px/24px sans-serif; text-align:center; } .nj-cand small { display:block; color:var(--sub); font-size:12px; }
+.nj-find { display:flex; gap:6px; margin:6px 0 0; } .nj-find input { flex:1; min-width:0; height:44px; border:1px solid var(--line); border-radius:10px; padding:0 10px; background:var(--bg); color:var(--text); font-size:16px; } .nj-find button { padding:0 14px; border:0; border-radius:10px; background:var(--chip); color:var(--text); font:600 15px/1 var(--nj-f); white-space:nowrap; }
+.nj-mv { display:flex; align-items:center; gap:6px; min-height:38px; padding:0 12px 0 22px; font-size:13px; color:var(--sub); } .nj-mv::before { content:""; height:22px; border-left:3px dotted var(--nj-off); margin-right:10px; }
+.nj-mv button { height:34px; padding:0 10px; border:0; border-radius:17px; background:none; color:inherit; font:13px/1 var(--nj-f); font-variant-numeric:tabular-nums; } .nj-mv button[aria-pressed=true] { background:var(--chip); color:var(--text); font-weight:700; box-shadow:inset 0 0 0 1px var(--nj-off); } .nj-mv .etc { margin-left:auto; min-width:44px; }
+.nj-mvmore { padding:2px 12px 10px 40px; } .nj-mvmore p { font-size:12px; color:var(--sub); margin:4px 0 0; }
+.nj-lead { padding:6px 16px; font-size:13px; color:var(--sub); } .nj-lead:empty { display:none; } .nj-none { padding:20px 16px; color:var(--sub); font-size:14px; }
+#njStock, .nj-big { display:block; width:100%; text-align:left; border:0; background:none; font:600 15px/1 var(--nj-f); color:var(--accent); min-height:44px; padding:0 16px; }
+/* 下のパネル */
+#njDock { flex:none; background:var(--card); border-top:1px solid var(--line); box-shadow:0 -4px 16px rgba(0,0,0,.08); padding:8px 12px 7px; display:flex; flex-direction:column; gap:7px; max-height:62%; overflow-y:auto; z-index:3; }
+body.nj:not(.nj-tabbed) #njDock { padding-bottom:calc(env(safe-area-inset-bottom,0px) + 8px); } .in-app.in-app body.nj #njDock { padding-bottom:8px; }
+#njDock .two { display:flex; gap:8px; } #njDock .two button { flex:1; height:46px; border:0; border-radius:12px; font:700 15px/1 var(--nj-f); background:var(--chip); color:var(--text); display:flex; align-items:center; justify-content:center; gap:8px; }
+#njDock #njMic { background:var(--text); color:var(--bg); flex:1.25; }
+#njMic .wave { display:none; gap:3px; align-items:center; height:22px; } #njMic.on .wave { display:flex; } #njMic .wave i { width:3px; height:100%; border-radius:2px; background:currentColor; transform:scaleY(.3); animation:njwave .8s ease-in-out infinite alternate; }
+#njMic .wave i:nth-child(2){animation-delay:-.5s} #njMic .wave i:nth-child(3){animation-delay:-.2s} #njMic .wave i:nth-child(4){animation-delay:-.7s} #njMic .wave i:nth-child(5){animation-delay:-.35s}
+@keyframes njwave { to { transform:scaleY(1); } }
+#njType .nj-go { margin-top:7px; } #njForm { margin:0; } #njForm button { background:var(--nj-btn); color:#fff; }
+#njBubble { position:relative; background:var(--chip); border-radius:14px; padding:8px 44px 8px 12px; font-size:15px; line-height:1.55; } #njBubble mark { background:none; color:var(--nj-red); font-weight:700; }
+@media (prefers-color-scheme:dark) { :root:not([data-theme="light"]) #njBubble mark, :root:not([data-theme="light"]) .nj-mid .late { color:#ff7d72; } }
+#njBubble small { display:block; color:var(--sub); font-size:13px; } #njBubble .why { font-size:12px; opacity:.85; overflow-wrap:anywhere; }
+#njBubble .x { position:absolute; right:0; top:0; width:44px; height:44px; border:0; background:none; color:var(--sub); font-size:18px; } #njBubble .to { display:flex; align-items:center; min-height:44px; margin-top:6px; padding:0 14px; border-radius:12px; background:var(--nj-other); color:#fff; font-weight:700; text-decoration:none; }
+#njLabels { display:flex; flex-wrap:wrap; gap:7px; } .nj-label { background:var(--nj-red); color:#fff; border:0; font:700 14px/1 var(--nj-f); height:38px; padding:0 14px; border-radius:19px; } .nj-label.off { background:var(--nj-off); text-decoration:line-through; opacity:.75; font-weight:500; }
+.nj-label.drop { animation:njdrop .5s cubic-bezier(.3,1.5,.6,1) both; animation-delay:calc(var(--i) * .28s + .25s); } @keyframes njdrop { from { opacity:0; transform:translateY(-34px) scale(.8); } }
+#njPlan { background:var(--nj-btn); color:#fff; border:0; border-radius:12px; min-height:44px; font:700 16px/1.2 var(--nj-f); } #njPlan:disabled { opacity:.38; } #njPlanSub { font-size:12px; color:var(--sub); text-align:center; margin-top:-3px; } #njPlanSub button { border:0; background:var(--chip); color:var(--text); border-radius:8px; min-height:34px; padding:0 10px; font-weight:600; }
+@media (prefers-reduced-motion:reduce) { .nj-label.drop,#njMic .wave i { animation:none; } #njMic .wave i { transform:scaleY(.7); } .nj-face { transition:none; } }
+/* お任せ順の案 */
+#njPre { position:fixed; inset:0; z-index:2500; background:var(--bg); color:var(--text); display:flex; flex-direction:column; padding-top:env(safe-area-inset-top,0px); } .nj-tabbed #njPre { bottom:var(--nj-tab); }
+#njPre .in { flex:1; overflow-y:auto; padding:14px; } #njPre h2 { font-size:18px; margin:0 0 6px; } #njPre .nums { font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; margin:0 0 8px; }
+#njPre .facts { display:flex; gap:20px; margin:0 0 8px; } #njPre .facts div { font-size:13px; color:var(--sub); } #njPre .facts b { display:block; font-size:19px; color:var(--text); } #njPre .tip { font-size:14px; margin:6px 0; } #njPre .ul { border:0; background:none; color:var(--accent); text-decoration:underline; min-height:36px; font:inherit; } #njPre .bad { border:2px solid var(--nj-red); border-radius:12px; padding:10px; margin:8px 0; font-size:15px; } #njPre .bad .nj-go { margin-top:8px; }
+#njPre .pl { display:flex; gap:10px; padding:7px 0; border-top:1px solid var(--line); font-size:15px; align-items:center; } #njPre .pl time { width:66px; flex:none; color:var(--sub); font-size:13px; }
+#njPre .act { display:flex; gap:8px; padding:8px 12px; border-top:1px solid var(--line); background:var(--card); } #njPre .act button { flex:1; height:48px; border:0; border-radius:12px; font:700 16px/1 var(--nj-f); background:var(--chip); color:var(--text); } #njPre .act .yes { background:var(--nj-btn); color:#fff; flex:1.6; }
+#njBig3 { display:flex; text-align:center; margin:4px 0 8px; } #njBig3 div { flex:1; font-size:13px; color:var(--sub); } #njBig3 b { display:block; font-size:34px; line-height:1.15; color:var(--text); } #njBig3 .g { color:var(--nj-green); } #njBig3 .o { color:var(--accent); }
+#njSet { margin-top:8px; }
+/* 下のタブ(Safari だけ): アプリの RootView.swift の BottomBar と同じ名前・順・大きさ */
+#njTabs { flex:none; display:flex; height:var(--nj-tab); padding:6px 0 env(safe-area-inset-bottom,0px); background:var(--card); border-top:1px solid var(--line); position:relative; z-index:4; }
+#njTabs a { flex:1; min-width:0; height:52px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:var(--sub); font:700 16px/20px -apple-system,"Hiragino Sans",sans-serif; white-space:nowrap; text-decoration:none; } #njTabs svg { width:26px; height:26px; } #njTabs [aria-current] { color:#0a7aff; }
+.nj-tabbed #undoBars { bottom:calc(var(--nj-tab) + 10px); }
+.nj-tabbed.month { height:auto; min-height:100dvh; padding-bottom:var(--nj-tab); } .nj-tabbed.month #njTabs { position:fixed; left:0; right:0; bottom:0; z-index:900; }
+@media print { #njTabs { display:none; } }

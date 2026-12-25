@@ -8,6 +8,7 @@ let html = fs.readFileSync(src, 'utf8');
 const pre = `<base href="/"><script>window.__errs=[];addEventListener('error',e=>__errs.push(e.message));
 try{localStorage.removeItem('trip-visits');}catch(e){}</script>`;
 html = html.replace('<head>', '<head>' + pre);
+html = html.replace('<head>', `<head><script>try{localStorage.setItem('daily-view','{"old":true}')}catch(e){}</script>`);   // 今までの横カードの画面で見る(縦の一覧は 日常画面の試し が見る)
 const post = `<script>
 setTimeout(async () => {
   const log = []; const ok = (n, c, i) => log.push((c ? 'OK  ' : 'NG  ') + n + (i ? ' … ' + i : ''));

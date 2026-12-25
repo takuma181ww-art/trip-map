@@ -4,7 +4,7 @@
 const fs = require('fs');
 const [, , src, out] = process.argv;
 let html = fs.readFileSync(src, 'utf8');
-html = html.replace('<head>', `<head><base href="/"><script>window.__errs=[];addEventListener('error',e=>__errs.push(e.message));try{localStorage.clear();}catch(e){}</script>`);
+html = html.replace('<head>', `<head><base href="/"><script>window.__errs=[];addEventListener('error',e=>__errs.push(e.message));try{localStorage.clear();localStorage.setItem('daily-view','{"old":true}');}catch(e){}</script>`);
 const post = `<script>
 setTimeout(async () => {
   const log = []; const ok = (n, c, i) => log.push((c ? 'OK  ' : 'NG  ') + n + (i ? ' … ' + i : ''));

@@ -54,6 +54,16 @@ final class CalendarBridge: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(true, nil)
             return
         }
+        // 日常の画面の「🎤 話して入れる」(2026-12-25)。聞き取った言葉を返すだけ。カレンダーの許可はいらない
+        if path == "speech" {
+            PageVoice.shared.listen(replyHandler)
+            return
+        }
+        if path == "speechStop" {
+            PageVoice.shared.stop()
+            replyHandler(true, nil)
+            return
+        }
         if path == "connect" {
             Task { await store.requestAccess(); replyHandler(store.authorized, nil) }
             return

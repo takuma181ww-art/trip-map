@@ -147,7 +147,7 @@ final class WebHost: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
 
     /// アプリを離れる時にページへ伝える(2026-12-05)。WKWebView の中では visibilitychange が届かず、
     /// 「元に戻す」を待っている予定が、離れている間に消えてしまうため。ページは待っている分を取りやめる(消さない)
-    func pageHidden() { web.evaluateJavaScript("window.travHidden && window.travHidden()") }
+    func pageHidden() { PageVoice.shared.stop(); web.evaluateJavaScript("window.travHidden && window.travHidden()") }
     func pageShown() {
         web.evaluateJavaScript("window.travShown && window.travShown()")
         buildCheck()
