@@ -10,9 +10,9 @@ module.exports = async function (BASE, W, H, kowasu) {
   const ws0 = await new Promise((r, j) => { let b = ''; ch.stderr.on('data', d => { b += d; const m = b.match(/ws:\/\/\S+/); if (m) r(m[0]); }); setTimeout(() => j(new Error('Chrome が始まらない')), 20000); });
   const tab = (await (await fetch(`http://127.0.0.1:${new URL(ws0).port}/json`)).json()).find(t => t.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; });
-  let id = 0; const wait = new Map(), reqs = [], errs = [], broke = {};
+  const api = {}; let id = 0; const wait = new Map(), reqs = [], errs = [], broke = {};
   const send = (method, params = {}) => new Promise((r, j) => { wait.set(++id, [r, j]); ws.send(JSON.stringify({ id, method, params })); });
-  const kaesu = (d, code, body, type = 'application/json') => send('Fetch.fulfillRequest', { requestId: d.requestId, responseCode: code, responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Headers', value: '*' }, { name: 'Content-Type', value: type }], body: Buffer.from(body).toString('base64') });
+  const kaesu = (d, code, body, type = 'application/json') => send('Fetch.fulfillRequest', { requestId: d.requestId, responseCode: code, responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Headers', value: 'Authorization, Content-Type, *' }, { name: 'Access-Control-Allow-Methods', value: 'GET, POST, PATCH, PUT, DELETE, OPTIONS' }, { name: 'Content-Type', value: type }], body: Buffer.from(body).toString('base64') });
   ws.onmessage = async m => {
     const d = JSON.parse(m.data);
     if (d.id) { const [r, j] = wait.get(d.id); wait.delete(d.id); d.error ? j(new Error(d.error.message)) : r(d.result); }
@@ -21,6 +21,8 @@ module.exports = async function (BASE, W, H, kowasu) {
     if (d.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: true });
     if (d.method === 'Fetch.requestPaused') {
       const u = d.params.request.url;
+      const g = api.google && !u.startsWith(BASE) && api.google(d.params.request);      // にせの Google(書き込みの試し.js)。{ code, body } か { kireta: 1 }(通信切れ)を返す
+      if (g) { await sleep(g.ms || 0); (g.kireta ? send('Fetch.failRequest', { requestId: d.params.requestId, errorReason: 'InternetDisconnected' }) : kaesu(d.params, g.code, g.body, g.type)).catch(() => {}); return; }
       if (u.startsWith(BASE)) {                                  // わざと壊した版を渡す
         let t = await (await fetch(u)).text(); const f = Object.keys(kowasu).find(k => new URL(u).pathname.endsWith(k));
         for (const [a, b] of kowasu[f] || []) { if (t.split(a).length !== 2) console.log('NG  壊す目印が1つでない: ' + a); broke[f] = 1; t = t.replace(a, () => b); }
@@ -29,7 +31,7 @@ module.exports = async function (BASE, W, H, kowasu) {
     }
   };
   for (const m of ['Page.enable', 'Runtime.enable', 'Network.enable']) await send(m);
-  await send('Fetch.enable', { patterns: ['https://nominatim.openstreetmap.org/*', 'https://*.googleapis.com/*', ...Object.keys(kowasu || {}).map(k => BASE + '*' + k + '*')].map(urlPattern => ({ urlPattern })) });
+  await send('Fetch.enable', { patterns: ['https://nominatim.openstreetmap.org/*', 'https://*.googleapis.com/*', 'https://accounts.google.com/*', ...Object.keys(kowasu || {}).map(k => BASE + '*' + k + '*')].map(urlPattern => ({ urlPattern })) });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: PRE + `;{ const f = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (o) { return f.call(this, typeof o === 'object' ? { ...o, behavior: 'instant' } : o); }; }` });
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -47,5 +49,5 @@ module.exports = async function (BASE, W, H, kowasu) {
   const type = t => send('Input.insertText', { text: t });
   const shot = async f => { await sleep(300); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.from(r.data, 'base64')); };
   const close = async () => { try { await send('Browser.close'); } catch (e) {} setTimeout(() => ch.kill(), 500); };
-  return { ev, until, box, at, tap, finger, btn, text, nav, type, shot, close, reqs, errs, broke, send, sleep };
+  return Object.assign(api, { ev, until, box, at, tap, finger, btn, text, nav, type, shot, close, reqs, errs, broke, send, sleep });
 };

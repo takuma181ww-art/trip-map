@@ -13,7 +13,10 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         p = urllib.parse.unquote(self.path.split("?")[0]).lstrip("/") or "index.html"
         now = lambda: (ROOT / "index.html").read_text()
-        if p == "index.html": b = page(now()).encode()
+        if p == "index.html":
+            t = now()
+            if "tomeru=1" in self.path: t = t.replace("const CAL_WRITE = true;", "const CAL_WRITE = false;", 1)   # 元栓を閉めた時の画面を見る
+            b = page(t).encode()
         elif p == "nama.html": b = now().encode()
         elif p == "mae.html": b = page(MAE_HTML).encode()
         elif p in OK: b = (ROOT / p).read_bytes()

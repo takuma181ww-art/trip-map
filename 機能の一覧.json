@@ -908,7 +908,8 @@
     "index.html"
    ],
    "あるはず": [
-    "const CAL_WRITE ="
+    "const CAL_WRITE = true;",
+    "(window.__calCopy || !CAL_WRITE)) return calStopped(path, opt)"
    ]
   },
   {

@@ -3046,9 +3046,9 @@ function gcalDisconnect() {
   location.reload();
 }
 // ---- カレンダーへの書き込みの元栓(2026-12-25) ----
-// false の間は、Google にも iPhone のカレンダーにも何も書かない(読むだけ)。書き込みは全部 gapi を通るので、ここ1か所で止まる。
+// 2026-12-25 Takuさんの OK で true(書ける)にした。false にすると、Google にも iPhone のカレンダーにも何も書かない(読むだけ)。書き込みは全部 gapi を通るので、ここ1か所で止まる。
 // 止めた分は window.__calWrites に残る。見本(手元の写し)で動かす時だけ window.__calCopy が代わりに答える
-const CAL_WRITE = false;
+const CAL_WRITE = true;
 function calStopped(path, opt) {
   const w = { path, method: opt.method, body: opt.body || '' };
   (window.__calWrites = window.__calWrites || []).push(w);
@@ -3057,7 +3057,7 @@ function calStopped(path, opt) {
   throw Object.assign(new Error('write-off'), { off: true });
 }
 async function gapi(path, opt = {}) {
-  if (!CAL_WRITE && (opt.method || 'GET') !== 'GET') return calStopped(path, opt);
+  if ((opt.method || 'GET') !== 'GET' && (window.__calCopy || !CAL_WRITE)) return calStopped(path, opt);
   if (IN_APP && !(await appGFirst)) {
     try { return await appAsk({ path, method: opt.method || 'GET', body: opt.body || '' }); }
     catch (e) { const m = String(e && e.message || e); throw Object.assign(new Error(m), { auth: /auth/.test(m) }); }
@@ -4903,7 +4903,7 @@ function qaMic() {
 // 入れる枠の「どの日」: 月の画面は選んだ日、日常・旅行はいま見ている日
 const qaDay = () => (MONTH ? mSel : data && data.date) || todayStr();
 function qaOpen() {
-  if (IN_APP && CAL_WRITE) {   // アプリの入れる画面は iPhone のカレンダーに直に書くので、書き込みを止めている間は開かない
+  if (IN_APP && CAL_WRITE && !window.__calCopy) {   // アプリの入れる画面は iPhone のカレンダーに直に書くので、書き込みを止めている間は開かない
     appAsk({ path: 'add', body: JSON.stringify({ day: qaDay() }) })
       .catch(() => toast('下の「入れる」から入れてください(アプリを新しくすると、このボタンでも開きます)'));
     return;
@@ -5284,7 +5284,7 @@ async function main() {
 // ---- 新しい版が出ていたら自動で読み直す(2026-11-19) ----
 // GitHub Pages のページは iPhone の Safari に最大10分ほど覚えられ、直した版がすぐ出なかった。
 // 開いた時に今の版の印(BUILD)を読みに行き、違えば1回だけ読み直す。直したら BUILD を変える(README の決まり)
-const BUILD = '2026-12-25-tsukitabi';
+const BUILD = '2026-12-25-kakikomi';
 async function checkNewBuild() {
   try {
     const t = await (await fetch(location.pathname + '?build=' + Date.now(), { cache: 'no-store' })).text();

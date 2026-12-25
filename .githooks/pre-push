@@ -7,9 +7,9 @@ REPO=$(git rev-parse --show-toplevel)
 while read lref lsha rref rsha; do
   [[ $rref == refs/heads/main ]] || continue
   [[ $lsha == 0000000000000000000000000000000000000000 ]] && continue
-  # ページ(index.html)が変わらない push は試さない
+  # ページ(index.html・nichijo/)が変わらない push は試さない
   if [[ $rsha != 0000000000000000000000000000000000000000 ]] && git cat-file -e $rsha 2>/dev/null \
-     && git diff --quiet $rsha $lsha -- index.html; then continue; fi
+     && git diff --quiet $rsha $lsha -- index.html nichijo; then continue; fi
   TMP=$(mktemp -d)
   git archive $lsha | tar -x -C $TMP
   zsh $REPO/ios/古いアプリで試す.sh $TMP

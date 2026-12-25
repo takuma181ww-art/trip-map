@@ -205,13 +205,17 @@ window.NJ = (function () {
   }
   // ---- 入れる ----
   const canCal = () => (CAL_WRITE || !!window.__calCopy) && !!gcalToken() && gcalCals.some(c => c.canWrite);
-  const calPick = () => canCal() ? $('#njCal').value : '';
+  // 入れ先(2026-12-25 書き込みを入れた時に、本体のほかの欄とそろえた): この画面で選んだもの → 前に選んだもの → ファミリー → メイン。「個人に…」と言った時だけ個人(12/23 の決まり)
+  // 声だけで入れる時は文字の欄を開かないので、欄がまだ空ならここで作る(空のままだと「この端末だけ」に入っていた)
+  let calSel = null;
+  const calPick = mine => { if (!canCal()) return ''; if ($('#njCal').options.length < 2) drawCal(); const v = $('#njCal').value, w = gcalCals.filter(c => c.canWrite); return v && mine ? (w.find(c => c.label === '個人') || w.find(c => c.primary) || { id: v }).id : v; };
   function drawCal() {
-    const last = store('localStorage', CALPICK_KEY), ok = canCal();
+    const ok = canCal(), w = ok ? gcalCals.filter(c => c.canWrite) : [], has = v => w.some(c => c.id === v), l0 = store('localStorage', CALPICK_KEY);
+    const last = calSel === '' || has(calSel) ? calSel : has(l0) || l0 === '' ? l0 : (w.find(c => c.label === 'ファミリー') || w.find(c => c.primary) || w[0] || { id: '' }).id;
     $('#njCal').innerHTML = (ok ? gcalCals.filter(c => c.canWrite).map(c => `<option value="${esc(c.id)}"${c.id === last ? ' selected' : ''}>${esc(c.label)}</option>`).join('') : '') + `<option value=""${ok && last ? '' : ' selected'}>この端末だけ</option>`;
   }
   async function putNew(d, o) {
-    const cal = calPick(); if (o.country == null) o.country = o.lat != null && korea(o) ? 'kr' : 'jp';
+    const cal = calPick(o.mine); if (o.country == null) o.country = o.lat != null && korea(o) ? 'kr' : 'jp';
     if (cal) { const r = await gcalAdd(d, o, cal, { time: o.time || '', memo: '', end: o.end || '' }); if (d === day()) { items.splice(0, items.length, ...sortDay([...dailyItems(d), ...await gcalDay(d)])); fresh(); } return r && r.id ? 'g:' + r.id : ''; }
     const all = loadDaily(), id = Math.max(Date.now(), seq + 1); seq = id;
     (all[d] = all[d] || []).push({ id, name: o.name, time: o.time || '', after: '', memo: '', lat: o.lat ?? null, lng: o.lng ?? null, country: o.country, ...(o.addr ? { addr: o.addr } : {}) });
@@ -233,14 +237,14 @@ window.NJ = (function () {
     }
     const show = extra => { said = { text, spans: r.conds, note: [...notes, extra].filter(Boolean).join(' '), go: [...go] }; save(); };
     show(r.events.length ? '場所をさがしています…' : ''); sized(() => drawPanel(news));
-    for (const e of r.events) { try { notes.push(await add(e)); if (e.day !== day()) go.add(e.day); } catch (err) { notes.push(`「${e.name}」を入れられませんでした`); } }
+    for (const e of r.events) { try { notes.push(await add(e, wantsMine(text))); if (e.day !== day()) go.add(e.day); } catch (err) { notes.push(`「${e.name}」を入れられませんでした`); } }
     if (r.rec) notes.push(recommend());
     if (!r.conds.length && !r.events.length && !r.rec) notes.push('条件は見つかりませんでした');
     show(''); sized(() => drawPanel()); NJ.redraw(); if (pre) replan(); drawMap(true);
   }
-  async function add(e) {
+  async function add(e, mine) {
     const f = e.noPlace ? { one: null, list: null } : await find(e.place || e.name, { quiet: !!e.time, kind: e.kind }), p = f.one, title = !!e.place;
-    const id = await putNew(e.day, { name: p && !title ? p.name : e.name, time: e.time || '', end: e.end || '', ...(p ? { lat: p.lat, lng: p.lng, addr: p.addr || '', ...(p.country ? { country: p.country } : {}) } : {}) });
+    const id = await putNew(e.day, { mine, name: p && !title ? p.name : e.name, time: e.time || '', end: e.end || '', ...(p ? { lat: p.lat, lng: p.lng, addr: p.addr || '', ...(p.country ? { country: p.country } : {}) } : {}) });
     const x = X(id); Object.assign(x, { said: e.place || e.name, name0: e.name, titled: title, auto: !!p, kind: e.kind === 'other' && p && p.g ? p.g : e.kind }); if (e.stay) x.stay = e.stay; if (e.end) x.end = e.end; if (e.noPlace) x.noPlace = true;
     save(); if (f.list && f.list.length && !e.time) C[id] = f.list.slice(0, 3); else if (f.list && !e.time) C[id] = [];
     if (C[id] && e.day !== day()) delete C[id];
@@ -267,6 +271,7 @@ window.NJ = (function () {
   }
   function choose(id, i) {
     const c = C[id]?.[i], it = byId(id); if (!c || !it) return;
+    if (it.gcal) { setEventPlace(items.indexOf(it), c).then(ok => { if (ok !== false) { delete C[id]; save(); NJ.redraw(); } }); return; }   // カレンダーの予定は、確かめの窓のあとカレンダーに書く
     DEV(id, e => { if (!X(id).titled) e.name = c.name; e.lat = c.lat; e.lng = c.lng; e.addr = c.addr || ''; e.country = c.country || (c.lat != null && korea(c) ? 'kr' : 'jp'); });
     Object.assign(X(id), { auto: false, noPlace: false }); if (c.g && !X(id).kind) X(id).kind = c.g; delete C[id]; save(); syncLocal(); drawMap(true);
   }
@@ -530,7 +535,7 @@ window.NJ = (function () {
     $('#njModes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
     $('#njMic').onclick = () => IN_APP ? appMic() : mic(); $('#njTypeBtn').onclick = () => typing($('#njType').hidden);
     $('#njForm').onsubmit = e => { e.preventDefault(); const t = $('#njText').value; if (!t.trim()) return; const c = $('#njCal').value; $('#njText').value = ''; $('#njText').blur(); typing(false); read(t); };
-    $('#njCal').onchange = e => { if (e.target.value) store('localStorage', CALPICK_KEY, e.target.value); };
+    $('#njCal').onchange = e => { calSel = e.target.value; if (e.target.value) store('localStorage', CALPICK_KEY, e.target.value); };
     $('#njLabels').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = B().conds[+b.dataset.c]; c.off = !c.off; save(); drawPanel(); if (pre) replan(); };
     $('#njPlan').onclick = () => { pre = { drop: pre ? pre.drop : [] }; if (V.mode === 'map') setMode('both'); replan(); };
     $('#cards').addEventListener('submit', async e => {

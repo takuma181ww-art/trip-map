@@ -96,4 +96,7 @@ body.nj:not(.nj-tabbed) #njDock { padding-bottom:calc(env(safe-area-inset-bottom
 #njTabs a { flex:1; min-width:0; height:52px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; color:var(--sub); font:700 16px/20px -apple-system,"Hiragino Sans",sans-serif; white-space:nowrap; text-decoration:none; } #njTabs svg { width:26px; height:26px; } #njTabs [aria-current] { color:#0a7aff; }
 .nj-tabbed #undoBars { bottom:calc(var(--nj-tab) + 10px); }
 .nj-tabbed.month { height:auto; min-height:100dvh; padding-bottom:var(--nj-tab); } .nj-tabbed.month #njTabs { position:fixed; left:0; right:0; bottom:0; z-index:900; }
+/* iPad を横にした時だけ(2026-12-25): 高さがないので下の3つのボタンを1行にし、地図を少し低くして、予定の欄を iPhone と同じくらいの高さにする。iPhone・iPad の縦は変えない */
+@media (min-width:1000px) and (max-height:800px) { #njDock { flex-flow:row wrap; } #njDock > * { flex:0 0 100%; min-width:0; } #njDock > .two { order:-2; flex:1.5 1 0; } #njDock > #njPlan { order:-1; flex:1 1 0; } body.nj[data-nj=both] #panel, body.nj[data-nj=both]:has(#njKiri:not([hidden])) #panel { flex-grow:2.9; }
+  body.nj #undoBars { left:60%; } #tpRows { margin-top:0; display:grid; grid-template-columns:1fr 1fr; gap:0 12px; } }   /* 「元に戻す」の帯は iPhone と同じくお任せ順のボタンの所だけ・旅行に足した予定は2列に */
 @media print { #njTabs { display:none; } }

@@ -1,20 +1,20 @@
 // 日常の新しい画面を Chrome で本当に押して確かめる(2026-12-25)。カレンダーは見本(手元の写し)だけ。Google には1回も書かない
 // 動かし方: python3 _しくみ/日常画面の試し/試す.py(11に分けて、幅393と430を並べて動かす)。1つだけ: BASE=http://127.0.0.1:9145/ node 画面の試し.js <1〜11> <幅>
-const C = require('./chrome.js'), BASE = process.env.BASE || 'http://127.0.0.1:9145/', BU = process.argv[2] || '1', W = +process.argv[3] || 393, H = W > 400 ? 932 : 852, J = JSON.stringify;
+const C = require('./chrome.js'), BASE = process.env.BASE || 'http://127.0.0.1:9145/', BU = process.argv[2] || '1', W = +process.argv[3] || 393, H = { 744: 1133, 1133: 744 }[W] || (W > 400 ? 932 : 852), J = JSON.stringify;
 let ng = 0, n = 0; const ok = (t, c, x) => { n++; if (!c) ng++; console.log(`${c ? 'OK' : 'NG'}  ${t}${!c && x !== undefined ? '  … ' + (typeof x === 'string' ? x : J(x)).slice(0, 500) : ''}`); };
 const DATA = `(() => { const g = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }; const t = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10); return { t, plans: g('daily-plans') || {}, order: g('daily-order') || {}, view: g('daily-view') || {}, visits: g('trip-visits'), marks: g('stock-marks'), cal: g('mihon-cal')?.ev || {}, kaki: (window.__calWrites || []).map(w => w.method + ' ' + decodeURIComponent(w.path)), more: window.__moreta || [] }; })()`;
 const NAMES = `[...document.querySelectorAll('#cards .nj-mid b')].map(b => b.textContent)`;
 const jikoku = d => J([Object.values(d.plans).flat().map(x => [x.id, x.time, x.after]).sort(), Object.values(d.cal).flat().map(x => [x.id, x.start, x.end]).sort()]);
 // わざと壊した版(部分5)でも同じ点検を使うので、点検は関数にしておく
 async function hiraku(c, q = '?mode=daily', p = 'index.html') { await c.nav(p + q); return c.until(`document.querySelectorAll('#cards .nj-row').length > 0`, 25000); }
-const shoki = async (c, q) => { await c.nav('nama.html?mode=privacy'); await c.ev(`localStorage.clear(); sessionStorage.clear(); 0`); await hiraku(c, q); await c.until(`document.querySelectorAll('#cards .nj-row').length > 7`, 6000); await c.sleep(500); };
+const shoki = async (c, q, saki = '') => { await c.nav('nama.html?mode=privacy'); await c.ev(`localStorage.clear(); sessionStorage.clear(); ${saki === null ? '' : `localStorage.setItem('gcal-add-to2', '${saki}')`}; 0`); await hiraku(c, q); await c.until(`document.querySelectorAll('#cards .nj-row').length > 7`, 6000); await c.sleep(500); };
 const gyo = (name, sel = '') => `js:[...document.querySelectorAll('#cards .card')].find(k => k.querySelector('.nj-mid b')?.textContent.includes(${J(name)}))${sel ? `?.querySelector(${J(sel)})` : ''}`;
 const oshi = (c, name, t) => c.tap(`js:[...(${gyo(name).slice(3)}?.querySelectorAll('button, a') || [])].find(b => b.offsetWidth && !b.classList.contains('nj-mid') && b.textContent.includes(${J(t)}))`);
 const akeru = async (c, name) => { if (!await c.ev(`${gyo(name).slice(3)}?.classList.contains('nj-open')`)) await c.tap(gyo(name, '.nj-mid')); };
 const ireru = async (c, t) => { if (await c.ev(`document.querySelector('#njType').hidden`)) await c.tap('#njTypeBtn'); await c.tap('#njText'); await c.type(t); await c.tap('#njForm button'); await c.until(`!/さがしています/.test(document.querySelector('#njBubble').innerText)`, 12000); await c.sleep(250); };
 async function hipparu(c, from, to) {   // ≡ をつまんで、to の行の上へ(「予定だけ」の見せ方で)
   if (await c.ev(`document.body.dataset.nj`) !== 'list') { await c.tap('#njModes [data-m=list]'); await c.sleep(250); }
-  await c.box(gyo(from, '.nj-grip')); await c.ev(`(() => { const a = ${gyo(from).slice(3)}, b = ${gyo(to).slice(3)}, l = document.querySelector('#cards'); l.scrollTop += Math.min(a.getBoundingClientRect().top, b.getBoundingClientRect().top) - l.getBoundingClientRect().top - 60; })()`); await c.sleep(150);
+  await c.box(gyo(from, '.nj-grip')); await c.ev(`(() => { const a = ${gyo(from).slice(3)}, b = ${gyo(to).slice(3)}, l = document.querySelector('#cards'); l.scrollTop += Math.min(a.getBoundingClientRect().top, b.getBoundingClientRect().top) - l.getBoundingClientRect().top - ${H < 800 ? 10 : 60}; })()`); await c.sleep(150);
   const p = s => c.ev(`(() => { const r = ${s.slice(3)}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), a = await p(gyo(from, '.nj-grip')), b = await p(gyo(to, '.nj-row')); await c.finger(a.x, a.y, a.x, b.y - 12); await c.sleep(250);
 }
 const kesu = (c, name) => c.ev(`(() => { const i = items.findIndex(x => x.name === ${J(name)}); if (i < 0) throw new Error('消す予定がない: ' + JSON.stringify([items.map(x => x.name), localStorage.getItem('daily-plans'), localStorage.getItem('daily-order'), location.href])); askDelete(i); })()`);
@@ -24,7 +24,7 @@ async function narabikae(c) {
 }
 // 前の版で作ったデータ → 本命で触る → 前の版で開き直す
 async function yukiki(c) {
-  await c.nav('nama.html?mode=privacy'); await c.ev(`localStorage.clear(); sessionStorage.clear(); 0`); await c.nav('mae.html?mode=daily'); await c.until(`document.querySelectorAll('#cards .card').length > 3`, 12000);
+  await c.nav('nama.html?mode=privacy'); await c.ev(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('gcal-add-to2', ''); 0`); await c.nav('mae.html?mode=daily'); await c.until(`document.querySelectorAll('#cards .card').length > 3`, 12000);
   const T = (await c.ev(DATA)).t, tane = [
     { id: 101, name: '前の版のコーヒー', time: '11:00', after: '', memo: '窓の席', lat: 35.6113, lng: 139.62941, country: 'jp', addr: '世田谷区玉川1丁目' }, { id: 102, name: '前の版の散歩', time: '12:00', after: '101', memo: '', lat: 35.60749, lng: 139.63348, country: 'jp' },
     { id: 103, name: '前の版の韓国の店', time: '', after: '', memo: 'メモあり', lat: 37.5636, lng: 126.985, country: 'kr', kr: '명동', addr: 'ソウル' }, { id: 104, name: '場所なしの用事', time: '', after: '', memo: '', lat: null, lng: null, country: 'jp', mirai: '知らない項目' }];
@@ -209,7 +209,7 @@ const BUBUN = {
       ok('読むだけの予定は消すも直すも出ない', await c.ev(`(() => { const k = ${gyo('会社の行事').slice(3)}; return !!k && !k.querySelector('.nj-del') && !k.querySelector('[data-n=edit]'); })()`)); ok('終日の予定も出る', (await c.ev(NAMES)).some(x => x.includes('燃えるごみ')));
     });
     await T('カレンダーに入れる', async () => {
-      await shoki(c); await c.tap('#njTypeBtn'); const o = await c.ev(`[...document.querySelectorAll('#njCal option')].map(x => x.textContent)`); ok('入れ先に 個人・ファミリー・この端末だけ', o.join() === '個人,ファミリー,この端末だけ' || (o.includes('個人') && o.includes('ファミリー') && o.length === 3), o); ok('はじめは「この端末だけ」', await c.ev(`document.querySelector('#njCal').value`) === '');
+      await shoki(c); await c.tap('#njTypeBtn'); const o = await c.ev(`[...document.querySelectorAll('#njCal option')].map(x => x.textContent)`); ok('入れ先に 個人・ファミリー・この端末だけ', o.join() === '個人,ファミリー,この端末だけ' || (o.includes('個人') && o.includes('ファミリー') && o.length === 3), o); ok('前に「この端末だけ」を選んだ端末では、そのまま', await c.ev(`document.querySelector('#njCal').value`) === ''); await shoki(c, undefined, null); await c.tap('#njTypeBtn'); ok('まだ何も選んでいない端末は、本体の欄と同じくファミリー', await c.ev(`document.querySelector('#njCal').value`) === 'family@mihon'); await shoki(c); await c.tap('#njTypeBtn');
       await c.ev(`(() => { const s = document.querySelector('#njCal'); s.value = 'family@mihon'; s.onchange({ target: s }); })()`); await ireru(c, '20時に五島美術館'); await c.sleep(500); const b = await c.ev(DATA); ok('ファミリーを選ぶと写しのファミリーに入る', b.cal['family@mihon'].some(x => /五島/.test(x.summary) && x.start.dateTime.includes('20:00')), b.kaki); ok('一覧にも出る', (await c.ev(NAMES)).some(x => /五島/.test(x)));
       await c.tap('#pAdd'); ok('赤い「予定を入れる」は今までの窓', await c.until(`!document.querySelector('#qaSheet').hidden`)); await c.tap('#qaClose'); await c.tap('#njTypeBtn'); await c.tap(`js:document.querySelector('#njType [data-n=findp]')`); ok('「場所をさがす」で今までの欄(ストックから足す も)', await c.ev(`!!document.querySelector('#dQuery').offsetWidth && !!document.querySelector('#stockBtn').offsetWidth`));
     });
